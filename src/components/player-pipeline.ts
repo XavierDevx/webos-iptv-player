@@ -268,6 +268,8 @@ export interface PlayerPipelineOptions {
   headerPlayback: () => HeaderPlayback;
   /** The Video quality to start each load with. */
   qualityRule: () => QualityRule;
+  /** The user paused the stream, so a reload of the media source must not resume it. */
+  isUserPaused?: () => boolean;
   /** The desktop MSE library named its variants. */
   onEngineQualityTiers?: () => void;
   onError: (reason?: 'unsupported') => void;
@@ -344,6 +346,7 @@ export class PlayerPipeline {
   private hls: InstanceType<HlsType> | null = null;
   private mpegtsPlayer: { destroy(): void } | null = null;
   private engine: MseEngine | null = null;
+  private resetWatch: (() => void) | null = null;
   private engineTeardown: { promise: Promise<void>; label: string } | null = null;
   private msePending = false;
   private loadToken = 0;
@@ -1246,6 +1249,7 @@ export class PlayerPipeline {
 
   private destroyLoaders(): void {
     this.msePending = false;
+    this.resetWatch?.();
     if (this.luna) {
       const luna = this.luna;
       this.luna = null;
@@ -2291,6 +2295,7 @@ export class PlayerPipeline {
             `drm=${this.activeDrm}`,
             this.callbacks.playbackLabel(loadToken));
         }
+        this.watchMediaSourceReset(videoEl, engine, loadToken);
         this.qualityBps(rule, shakaQualityTiers(player), loadToken, 'dash', 'mse');
         const restrictions = shakaRestrictions(player, rule);
         if (restrictions) player.configure({ restrictions });
@@ -2313,6 +2318,48 @@ export class PlayerPipeline {
         'event=playback.dash.init.failed', this.callbacks.playbackLabel(loadToken), shakaErrorDetail(error));
       this.callbacks.onError();
     });
+  }
+
+  // webOS resets the media source when Shaka switches codecs: the element
+  // empties and loads again at 0, below a live window, and waits there unplayed.
+  private watchMediaSourceReset(videoEl: HTMLVideoElement, engine: MseEngine, loadToken: number): void {
+    this.resetWatch?.();
+    let reset = false;
+    const onEmptied = () => { reset = true; };
+    const onMetadata = () => {
+      if (!reset) return;
+      reset = false;
+      if (loadToken === this.loadToken && this.engine === engine) {
+        this.resumeAfterReset(videoEl, engine, loadToken);
+      }
+    };
+    videoEl.addEventListener('emptied', onEmptied);
+    videoEl.addEventListener('loadedmetadata', onMetadata);
+    this.resetWatch = () => {
+      videoEl.removeEventListener('emptied', onEmptied);
+      videoEl.removeEventListener('loadedmetadata', onMetadata);
+      this.resetWatch = null;
+    };
+  }
+
+  private resumeAfterReset(videoEl: HTMLVideoElement, engine: MseEngine, loadToken: number): void {
+    if (this.callbacks.isUserPaused?.()) return;
+    const range = engine.liveRange?.();
+    let action: 'goLive' | 'play' | 'none' = 'none';
+    if (range && videoEl.currentTime < range.start - 1) {
+      engine.goToLive?.();
+      action = 'goLive';
+    }
+    if (videoEl.paused) {
+      videoEl.play().catch(error => log.warn('Shaka play() rejected after a reset',
+        'event=playback.play.rejected', this.callbacks.playbackLabel(loadToken), 'path=dash',
+        shakaErrorDetail(error)));
+      if (action === 'none') action = 'play';
+    }
+    if (action !== 'none') {
+      log.info('Resumed after a media source reset', 'event=playback.dash.reset.recovered',
+        this.callbacks.playbackLabel(loadToken), `action=${action}`);
+    }
   }
 
   private loadWithMpegts(url: string, isFlv: boolean, loadToken: number): void {

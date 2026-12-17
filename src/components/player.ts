@@ -297,6 +297,7 @@ export class Player {
       headerPlayback: () => StorageService.getHeaderPlayback(),
       qualityRule: () => qualityRule(StorageService.getVideoQuality(),
         StorageService.getQualityOverride(aspectPreferenceKey(this.currentChannel, this.vod))),
+      isUserPaused: () => this.userPaused,
       onEngineQualityTiers: () => this.onPlaybackStateChanged(),
       onError: reason => this.onError(reason),
       onAudioTracksUpdated: () => {

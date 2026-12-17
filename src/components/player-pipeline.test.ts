@@ -109,7 +109,10 @@ class FakeShakaPlayer {
     for (const candidate of this.textTracks) candidate.active = candidate === track;
     this.emit('textchanged');
   });
+  readonly goToLive = vi.fn();
   readonly listeners = new Map<string, (event: Event) => void>();
+  live = true;
+  range = { start: 1000, end: 1100 };
   audioTracks = [
     {
       active: false, channelsCount: 2, codecs: 'mp4a.40.2',
@@ -163,6 +166,14 @@ class FakeShakaPlayer {
 
   getVariantTracks(): typeof this.variantTracks {
     return this.variantTracks;
+  }
+
+  isLive(): boolean {
+    return this.live;
+  }
+
+  seekRange(): { start: number; end: number } {
+    return this.range;
   }
 
   getNetworkingEngine(): {
@@ -781,6 +792,79 @@ describe('PlayerPipeline desktop DASH', () => {
 
     expect(lastShakaPlayer()?.load).toHaveBeenCalledWith('http://host/a.mpd');
     expect(pipeline.isMseActive()).toBe(true);
+  });
+
+  // webOS resets the media source when Shaka switches codecs, which empties the
+  // element and loads it again at 0: far below a live window.
+  describe('after the media source resets', () => {
+    const reset = (video: HTMLVideoElement, position: number) => {
+      Object.defineProperty(video, 'currentTime', { value: position, configurable: true });
+      video.dispatchEvent(new Event('emptied'));
+      video.dispatchEvent(new Event('emptied'));
+      video.dispatchEvent(new Event('loadedmetadata'));
+    };
+    const logged = (logs: { mock: { calls: unknown[][] } }) =>
+      logs.mock.calls.map(args => args.join(' ')).join('\n');
+
+    it('returns to live, then plays, when the position fell outside the live window', async () => {
+      const { video } = await loadDash('http://host/a.mpd', 'application/dash+xml', null,
+        { isUserPaused: () => false });
+      const logs = vi.spyOn(console, 'log');
+
+      reset(video, 0);
+
+      expect(lastShakaPlayer()?.goToLive).toHaveBeenCalledOnce();
+      expect(video.play).toHaveBeenCalledTimes(2);
+      expect(logged(logs)).toContain('event=playback.dash.reset.recovered load=1 action=goLive');
+    });
+
+    it('only plays when the reset kept a position inside the live window', async () => {
+      const { video } = await loadDash('http://host/a.mpd', 'application/dash+xml', null,
+        { isUserPaused: () => false });
+      const logs = vi.spyOn(console, 'log');
+
+      reset(video, 1050);
+
+      expect(lastShakaPlayer()?.goToLive).not.toHaveBeenCalled();
+      expect(video.play).toHaveBeenCalledTimes(2);
+      expect(logged(logs)).toContain('event=playback.dash.reset.recovered load=1 action=play');
+    });
+
+    it('leaves a pause the user chose', async () => {
+      const { video } = await loadDash('http://host/a.mpd', 'application/dash+xml', null,
+        { isUserPaused: () => true });
+      const logs = vi.spyOn(console, 'log');
+
+      reset(video, 0);
+
+      expect(lastShakaPlayer()?.goToLive).not.toHaveBeenCalled();
+      expect(video.play).toHaveBeenCalledOnce();
+      expect(logged(logs)).not.toContain('playback.dash.reset.recovered');
+    });
+
+    it('acts once per reset, and not on the first metadata that follows no reset', async () => {
+      const { video } = await loadDash();
+      Object.defineProperty(video, 'currentTime', { value: 0, configurable: true });
+
+      video.dispatchEvent(new Event('loadedmetadata'));
+      expect(lastShakaPlayer()?.goToLive).not.toHaveBeenCalled();
+
+      reset(video, 0);
+      video.dispatchEvent(new Event('loadedmetadata'));
+      expect(lastShakaPlayer()?.goToLive).toHaveBeenCalledOnce();
+      expect(video.play).toHaveBeenCalledTimes(2);
+    });
+
+    it('ignores a reset of a stream that was already replaced', async () => {
+      const { pipeline, video } = await loadDash();
+      const player = lastShakaPlayer();
+
+      pipeline.destroy();
+      reset(video, 0);
+
+      expect(player?.goToLive).not.toHaveBeenCalled();
+      expect(video.play).toHaveBeenCalledOnce();
+    });
   });
 
   it('configures Widevine and applies license request headers', async () => {

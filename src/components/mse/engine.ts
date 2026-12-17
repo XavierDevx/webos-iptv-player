@@ -20,5 +20,8 @@ export interface MseEngine {
   setSubtitleTrack(index: number): boolean;
   streamInfo(): PipelineStreamInfo | null;
   qualityTiers(): QualityTier[];
+  /** The live window in the stream's own times; null when it is not live. */
+  liveRange?(): { start: number; end: number } | null;
+  goToLive?(): void;
   destroy(): void | Promise<void>;
 }

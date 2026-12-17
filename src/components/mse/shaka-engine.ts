@@ -40,6 +40,9 @@ export interface ShakaPlayerLike {
   getVariantTracks(): ShakaVariantTrack[];
   selectAudioTrack(track: ShakaAudioTrack): void;
   selectTextTrack(track?: ShakaTextTrack | null): void;
+  isLive(): boolean;
+  seekRange(): { start: number; end: number };
+  goToLive(): void;
   destroy(): void | Promise<void>;
 }
 
@@ -151,6 +154,14 @@ export function createShakaEngine(player: ShakaPlayerLike): MseEngine {
     },
     qualityTiers(): QualityTier[] {
       return shakaQualityTiers(player);
+    },
+    liveRange() {
+      if (!player.isLive()) return null;
+      const { start, end } = player.seekRange();
+      return { start, end };
+    },
+    goToLive(): void {
+      player.goToLive();
     },
     destroy(): void | Promise<void> {
       return player.destroy();
