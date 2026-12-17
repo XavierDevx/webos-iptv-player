@@ -1,0 +1,142 @@
+/* Audio-only live streams: logo, name and the programme on now, drawn over
+   the video's own box. Placed by PlayerPresentation like the video itself. */
+#radio-screen {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1920px;
+  height: 1080px;
+  z-index: 2;
+  box-sizing: border-box;
+  padding: 0 160px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  text-align: center;
+}
+
+#radio-screen.hidden {
+  display: none;
+}
+
+.radio-logo {
+  width: 240px;
+  height: 240px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 24px;
+  border-radius: var(--radius);
+  background: var(--bg-tertiary);
+}
+
+.radio-logo-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.radio-logo-initial {
+  font-size: 96px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.radio-name {
+  max-width: 100%;
+  margin-top: 40px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 56px;
+  font-weight: 600;
+}
+
+.radio-programme {
+  width: 960px;
+  max-width: 100%;
+  margin-top: 60px;
+}
+
+.radio-now-label {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  color: var(--accent);
+}
+
+.radio-programme-title {
+  margin-top: 12px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 32px;
+  font-weight: 500;
+}
+
+.radio-programme-time {
+  margin-top: 8px;
+  font-size: 24px;
+  color: var(--text-secondary);
+}
+
+.radio-progress {
+  height: 6px;
+  margin-top: 20px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--bg-tertiary);
+}
+
+.radio-progress-bar {
+  height: 100%;
+  background: var(--accent);
+}
+
+.radio-next {
+  max-width: 100%;
+  margin-top: 28px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 22px;
+  color: var(--text-muted);
+}
+
+.radio-next-label {
+  margin-right: 8px;
+  font-weight: 600;
+}
+
+/* The live preview slot is a fraction of the screen: logo and name only. */
+#radio-screen[data-preview] {
+  padding: 0 24px;
+  background: var(--bg-secondary);
+}
+
+#radio-screen[data-preview] .radio-logo {
+  width: 120px;
+  height: 120px;
+  padding: 12px;
+}
+
+#radio-screen[data-preview] .radio-logo-initial {
+  font-size: 48px;
+}
+
+#radio-screen[data-preview] .radio-name {
+  margin-top: 16px;
+  font-size: 26px;
+}
+
+#radio-screen[data-preview] .radio-programme,
+#radio-screen[data-preview] .radio-next {
+  display: none;
+}

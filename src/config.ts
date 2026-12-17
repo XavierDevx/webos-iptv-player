@@ -64,6 +64,11 @@ export const CONFIG = {
   PLAYER: {
     LIVE_PREVIEW_UPCOMING_COUNT: 4,
     LIVE_PREVIEW_REFRESH_MS: 1000,
+    // How long an untagged stream may report no picture before it counts as radio.
+    RADIO_GRACE_MS: 1500,
+    RADIO_REFRESH_MS: 30000,
+    // How often a shown radio screen checks again that the stream has no picture.
+    RADIO_PICTURE_POLL_MS: 2000,
     DEFAULT_PLAYER_OSD_TIMEOUT_MS: 5000,
     BUFFER_LENGTH: 30,
     MANIFEST_TIMEOUT: 5000,

@@ -245,3 +245,91 @@ describe('PlayerPresentation aspect ratio emulation', () => {
     expectBaseline();
   });
 });
+
+describe('PlayerPresentation companion', () => {
+  let companion: HTMLElement;
+  let ratio: AspectRatio;
+
+  function followed(): PlayerPresentation {
+    return new PlayerPresentation(() => video, () => slot, () => {}, () => ratio, true, () => companion);
+  }
+
+  function expectCompanion(value: typeof preview): void {
+    expect(companion.style.left).toBe(`${value.left}px`);
+    expect(companion.style.top).toBe(`${value.top}px`);
+    expect(companion.style.width).toBe(`${value.width}px`);
+    expect(companion.style.height).toBe(`${value.height}px`);
+  }
+
+  function expectCompanionBaseline(): void {
+    for (const property of ['left', 'top', 'width', 'height', 'borderRadius'] as const) {
+      expect(companion.style[property]).toBe('');
+    }
+    expect(companion.hasAttribute('data-preview')).toBe(false);
+  }
+
+  beforeEach(() => {
+    companion = document.createElement('div');
+    document.body.appendChild(companion);
+    ratio = 'auto';
+  });
+
+  it('puts the companion in the preview rectangle and marks it as a preview', () => {
+    presentation = followed();
+
+    presentation.showPreview();
+
+    expectCompanion(preview);
+    expect(companion.style.borderRadius).toBe('8px');
+    expect(companion.hasAttribute('data-preview')).toBe(true);
+  });
+
+  it('returns the companion to full screen with the video', () => {
+    presentation = followed();
+    presentation.showPreview();
+
+    presentation.showFullscreen();
+
+    expectCompanionBaseline();
+  });
+
+  it('keeps the companion on the slot box when the ratio resizes the video', () => {
+    presentation = followed();
+    ratio = '4x3';
+
+    presentation.showPreview();
+
+    expectGeometry({ left: 880 + 120, top: 160, width: 720, height: 540 });
+    expectCompanion(preview);
+  });
+
+  it('follows the slot when it moves', () => {
+    presentation = followed();
+    presentation.showPreview();
+    slotRectangle = { ...preview, top: 200 };
+
+    presentation.refresh();
+
+    expectCompanion({ ...preview, top: 200 });
+  });
+
+  it('keeps the last preview box when the slot is gone, as the video does', () => {
+    presentation = followed();
+    presentation.showPreview();
+    slot = null;
+
+    presentation.refresh();
+
+    expectCompanion(preview);
+    expect(companion.hasAttribute('data-preview')).toBe(true);
+  });
+
+  it('works without a companion', () => {
+    presentation = new PlayerPresentation(() => video, () => slot, () => {}, () => ratio, true, () => null);
+
+    presentation.showPreview();
+    presentation.showFullscreen();
+
+    expectBaseline();
+  });
+});

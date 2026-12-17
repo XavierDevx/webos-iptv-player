@@ -46,6 +46,7 @@ import { XtreamArchiveService } from '../services/xtream-archive';
 import { StorageService } from '../services/storage-service';
 import type { AspectRatio } from '../services/aspect-ratio';
 import { PlayerAspect } from './player-aspect';
+import { PlayerRadio } from './player-radio';
 import { CatchupSession } from './catchup-session';
 import { LiveAudio } from './live-audio';
 import { LiveDvrClock, liveStartTarget, oldestDvrTarget } from './live-dvr-clock';
@@ -260,6 +261,11 @@ export class Player {
     () => this.videoEl,
     () => aspectPreferenceKey(this.currentChannel, this.vod),
   );
+  private readonly radio = new PlayerRadio({
+    getVideo: () => this.videoEl,
+    getElement: () => this.getRadioElement(),
+    getSnapshot: () => this.osdSnapshot(),
+  });
   constructor(
     container: HTMLElement,
     onBack: () => void,
@@ -486,6 +492,7 @@ export class Player {
     onCurrent('loadedmetadata', () => {
       if (!this.reconcileMovieFile(el)) this.logMovieFileMiss(el);
       this.aspect.mediaReady();
+      this.radio.mediaReady();
       update();
       log.info('loadedmetadata', this.videoLabel(el), el.videoWidth + 'x' + el.videoHeight,
         this.mediaState(el), '| pendingResume:', this.pendingResumeSecs);
@@ -514,6 +521,7 @@ export class Player {
     // (resolution, and on hls.js the codec/HDR/fps) reflect the live variant.
     onCurrent('resize', () => {
       this.aspect.resized();
+      this.radio.resized();
       if (this.osd.isVisible()) this.osd.render();
     });
     // Some platforms populate audio/text tracks asynchronously, after loadedmetadata.
@@ -1669,6 +1677,7 @@ export class Player {
     // Before the live-preview flag clears, which decides whether it may save.
     this.saveChannelResume();
     this.aspect.stop();
+    this.radio.stop();
     if (this.liveSessionActive) this.rememberLiveAudio();
     this.liveSessionActive = false;
     this.livePreviewMode = false;
@@ -1817,6 +1826,11 @@ export class Player {
     this.tsSeekMissed = false;
     if (!this.vod && !this.catchupInfo && !this.movieFile) this.liveSession += 1;
     this.aspect.beginLoad(this.livePreviewMode);
+    // A reload keeps the screen up; the stream's own size ends it if video returns.
+    if (!opts?.reload) {
+      const live = !this.vod && !this.catchupInfo && !this.movieFile;
+      this.radio.beginLoad(live ? this.currentChannel : null);
+    }
     if (!opts?.reload) {
       this.aspect.loadPreference();
       this.proxyReopened = false;
@@ -2169,6 +2183,8 @@ export class Player {
   }
 
   getVideoElement(): HTMLVideoElement | null { return this.videoEl; }
+
+  getRadioElement(): HTMLElement | null { return document.getElementById('radio-screen'); }
 
   isInLivePreview(): boolean { return this.livePreviewMode; }
 

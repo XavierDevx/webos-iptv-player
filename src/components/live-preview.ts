@@ -73,6 +73,8 @@ export class LivePreview {
       () => this.slot,
       rect => options.player.setVideoDisplay(rect),
       () => options.player.getAspectRatio(),
+      undefined,
+      () => options.player.getRadioElement(),
     );
     options.player.onAspectRatioChange(() => this.presentation.refresh());
     ProgramTranslation.subscribe(() => {

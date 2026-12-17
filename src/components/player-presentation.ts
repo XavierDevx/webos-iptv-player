@@ -21,8 +21,8 @@ function validRectangle(rect: Rectangle): boolean {
     && rect.width > 0 && rect.height > 0;
 }
 
-function writeRectangle(video: HTMLVideoElement, rect: Rectangle): void {
-  for (const property of geometryProperties) video.style[property] = `${rect[property]}px`;
+function writeRectangle(element: HTMLElement, rect: Rectangle): void {
+  for (const property of geometryProperties) element.style[property] = `${rect[property]}px`;
 }
 
 // The centered box of the given width:height ratio that fits in rect.
@@ -33,6 +33,18 @@ export function aspectBox(rect: Rectangle, ratio: number): Rectangle {
   }
   const height = rect.width / ratio;
   return { ...rect, top: rect.top + (rect.height - height) / 2, height };
+}
+
+function writeCompanion(element: HTMLElement, rect: Rectangle, radius: string): void {
+  writeRectangle(element, rect);
+  element.style.borderRadius = radius;
+  element.setAttribute('data-preview', '');
+}
+
+function clearCompanion(element: HTMLElement): void {
+  element.style.borderRadius = '';
+  for (const property of geometryProperties) element.style[property] = '';
+  element.removeAttribute('data-preview');
 }
 
 function clearStyles(video: HTMLVideoElement): void {
@@ -57,6 +69,8 @@ export class PlayerPresentation {
     private readonly getAspect: () => AspectRatio = () => 'auto',
     // The TV scales its video plane itself and ignores CSS there.
     private readonly emulateAspect = !isWebOS(),
+    // An element that always fills the same box as the video, such as the radio screen.
+    private readonly getCompanion: () => HTMLElement | null = () => null,
   ) {}
 
   showPreview(): void {
@@ -90,6 +104,8 @@ export class PlayerPresentation {
     if (!video) return;
     if (!this.previewMode) {
       clearStyles(video);
+      const companion = this.getCompanion();
+      if (companion) clearCompanion(companion);
       this.emulate(video, FULL_SCREEN);
       this.onLayout(null);
       return;
@@ -114,6 +130,8 @@ export class PlayerPresentation {
   }
 
   private place(video: HTMLVideoElement, rect: Rectangle, radius: string): void {
+    const companion = this.getCompanion();
+    if (companion) writeCompanion(companion, rect, radius);
     writeRectangle(video, rect);
     video.style.borderRadius = radius;
     this.emulate(video, rect);
