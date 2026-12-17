@@ -623,6 +623,8 @@ export class Settings {
   private landedKey: string | null = null;
   private lastReveal: { key: string; at: number; hidden: number } | null = null;
   private currentRow: Element | null = null;
+  // Something was changed in the form since it was rendered or last saved.
+  private dirty = false;
   // Pending theme selection (persisted on Save; live-previewed while browsing).
   private selectedTheme = '';
   private themeHoverToken = 0;
@@ -763,6 +765,7 @@ export class Settings {
 
     this.container.addEventListener('input', (e: Event) => {
       const input = e.target as HTMLInputElement;
+      if (input.tagName === 'INPUT' && input.id !== 'os-language-search') this.markEdited();
       if (input.tagName === 'INPUT') {
         const key = this.keyOf(input);
         if (key) this.revealControl(key);
@@ -1471,12 +1474,40 @@ export class Settings {
       </div>
     `);
     this.discardEdits();
+    this.dirty = false;
 
     this.enter();
     void this.refreshSetupInfo();
     // The snapshot on open may succeed even when the upload push failed.
     void this.syncUploads();
     void this.loadCacheUsage();
+  }
+
+  hasUnsavedEdits(): boolean {
+    return this.dirty;
+  }
+
+  private markEdited(): void {
+    this.dirty = true;
+  }
+
+  // True when the exit waits on the user's answer; false when there is nothing
+  // to lose and the caller carries on. Save leaves Settings through its own flow;
+  // `stay(true)` is a Save that was refused, which moved focus into the form.
+  confirmLeave(proceed: () => void, stay: (refused: boolean) => void = () => {}): boolean {
+    if (!this.dirty) return false;
+    this.confirmationPrompt.show({
+      title: t('settings.unsavedTitle'),
+      message: t('settings.unsavedMessage'),
+      confirmLabel: t('settings.saveApply'),
+      alternateLabel: t('settings.discard'),
+      cancelLabel: t('settings.keepEditing'),
+      danger: false,
+      onConfirm: () => { if (!this.save()) stay(true); },
+      onAlternate: proceed,
+      onCancel: () => stay(false),
+    });
+    return true;
   }
 
   // A render reopens Settings, which drops unsaved edits. morph() writes the
@@ -1633,6 +1664,7 @@ export class Settings {
   private setEpgOffset(value: number): void {
     const source = $('#epg-offset-source', this.container)?.dataset.value;
     if (!source) return;
+    this.markEdited();
     const bounded = Math.max(
       -CONFIG.EPG.OFFSET_MAX_MINUTES,
       Math.min(CONFIG.EPG.OFFSET_MAX_MINUTES, value),
@@ -1800,6 +1832,7 @@ export class Settings {
       // Single-select toggle group: clear the siblings, activate the chosen option.
       el.parentElement?.querySelectorAll('.toggle-option').forEach(b => b.classList.remove('active'));
       el.classList.add('active');
+      this.markEdited();
     } else if (el.classList.contains('epg-offset-step')) {
       this.adjustEpgOffset(Number(el.dataset.offsetDelta));
     } else if (el.classList.contains('epg-offset-value')) {
@@ -2550,6 +2583,7 @@ export class Settings {
   private selectThemeSwatch(el: HTMLElement): void {
     const id = el.dataset.themeId;
     if (!id) return;
+    this.markEdited();
     this.selectedTheme = id;
     previewTheme(id);
     this.renderThemePicker();
@@ -2638,6 +2672,7 @@ export class Settings {
           return false;
         }
         installCustomThemes();
+        this.markEdited();
         this.selectedTheme = saved.id;
         previewTheme(saved.id);
         this.renderThemePicker();
@@ -2659,7 +2694,10 @@ export class Settings {
         StorageService.setCustomThemes(StorageService.getCustomThemes().filter(item => item.id !== theme.id));
         // A deleted theme can't stay applied; its base takes over.
         if (StorageService.getTheme() === theme.id) StorageService.setTheme(theme.base);
-        if (this.selectedTheme === theme.id) this.selectedTheme = theme.base;
+        if (this.selectedTheme === theme.id) {
+          this.markEdited();
+          this.selectedTheme = theme.base;
+        }
         installCustomThemes();
         previewTheme(this.selectedTheme);
         this.renderThemePicker();
@@ -2727,11 +2765,14 @@ export class Settings {
     if (el.dataset.languageChoice) {
       const picker = el.closest<HTMLElement>('#os-pref-lang')!;
       picker.dataset.value = el.dataset.languageChoice;
+      this.markEdited();
       this.closeDropdown(picker);
       return;
     }
     const dd = commitDropdownOption(el);
     if (!dd) return;
+    // Which source the offset stepper shows is a view choice; nothing is saved from it.
+    if (dd.id !== 'epg-offset-source') this.markEdited();
     // Text size previews live so the choice can be judged at its own scale;
     // showView() reverts it if Settings closes without saving.
     if (dd.id === 'text-size') applyTextSize(dd.dataset.value ?? '');
@@ -2742,6 +2783,7 @@ export class Settings {
   }
 
   private addPlaylistEntry(): void {
+    this.markEdited();
     const entries = $('#playlist-entries', this.container);
     if (!entries) return;
 
@@ -2866,6 +2908,7 @@ export class Settings {
   }
 
   private addManualEpgSource(): void {
+    this.markEdited();
     const entries = $('.manual-epg-sources', this.container);
     if (!entries) return;
     entries.querySelector('.empty-hint')?.remove();
@@ -2887,6 +2930,7 @@ export class Settings {
   }
 
   private removeManualEpgSource(button: HTMLElement): void {
+    this.markEdited();
     const entries = $('.manual-epg-sources', this.container);
     button.closest('[data-manual-epg-source]')?.remove();
     if (entries && !entries.querySelector('[data-manual-epg-source]')) {
@@ -2901,6 +2945,7 @@ export class Settings {
   }
 
   private moveManualEpgSource(button: HTMLElement, direction: -1 | 1): void {
+    this.markEdited();
     const row = button.closest<HTMLElement>('[data-manual-epg-source]');
     if (!row) return;
     const target = direction < 0
@@ -2952,6 +2997,7 @@ export class Settings {
   }
 
   private toggleManualEpgScope(option: HTMLElement): void {
+    this.markEdited();
     const row = option.closest<HTMLElement>('[data-manual-epg-source]');
     if (!row) return;
     const all = row.querySelector<HTMLElement>('[data-scope-all]');
@@ -2979,6 +3025,7 @@ export class Settings {
   }
 
   private removePlaylistEntry(removeBtn: HTMLElement): void {
+    this.markEdited();
     const entries = $('#playlist-entries', this.container);
     if (!entries) return;
     // Remove the row the clicked button sits in — no positional index, so it
@@ -2995,6 +3042,7 @@ export class Settings {
   }
 
   private addXtreamEntry(): void {
+    this.markEdited();
     const entries = $('#xtream-entries', this.container);
     if (!entries) return;
     entries.querySelector('.empty-hint')?.remove();
@@ -3012,6 +3060,7 @@ export class Settings {
   }
 
   private removeXtreamEntry(removeBtn: HTMLElement): void {
+    this.markEdited();
     const entries = $('#xtream-entries', this.container);
     if (!entries) return;
     // Remove the card the clicked button sits in (closest), independent of order.
@@ -3024,6 +3073,7 @@ export class Settings {
   }
 
   private toggleSource(button: HTMLElement): void {
+    this.markEdited();
     const enabled = button.dataset.enabled !== 'true';
     button.dataset.enabled = enabled ? 'true' : 'false';
     button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
@@ -3115,6 +3165,7 @@ export class Settings {
     const turnOn = () => {
       option.parentElement?.querySelectorAll('.toggle-option').forEach(b => b.classList.remove('active'));
       option.classList.add('active');
+      this.markEdited();
     };
     let open = true;
     this.confirmationPrompt.show({
@@ -3408,6 +3459,7 @@ export class Settings {
       username: account.username,
       password: account.password,
     });
+    const initialFilter = this.cardLiveCategories(id, account.key);
     const restoreFocus = (): void => {
       const target = this.container.querySelector<HTMLElement>(
         `#xtream-entries .xtream-card[data-id="${id}"] .xtream-live-categories`,
@@ -3424,7 +3476,7 @@ export class Settings {
         );
         if (next) this.openLiveCategories(next);
       },
-      filter: this.cardLiveCategories(id, account.key),
+      filter: initialFilter,
       snapshot,
       loadCategories: signal => client.getLiveCategories(signal),
       onDone: (filter, categories) => {
@@ -3438,6 +3490,8 @@ export class Settings {
           announcedIds: [],
           counts,
         };
+        // Closing the picker applies it, so only a changed filter is an edit.
+        if (JSON.stringify(filter ?? null) !== JSON.stringify(initialFilter ?? null)) this.markEdited();
         this.pendingLiveCategories.set(id, { filter, account: account.key, catalogIds, reviewed });
         // A re-pointed or unsaved account gets its snapshot only once Save succeeds.
         if (stored) StorageService.setLiveCategorySnapshot(id, reviewed);
@@ -3476,7 +3530,8 @@ export class Settings {
     morph(el, content);
   }
 
-  private save(): void {
+  // False when nothing was saved because the form needs fixing first.
+  private save(): boolean {
     // Read row-by-row so each row's stable id (data-id) is preserved; a row
     // added before this build has none, so mint one.
     const rows = $$('#playlist-entries .settings-row:not(.playlist-header-row)', this.container) as HTMLElement[];
@@ -3562,7 +3617,7 @@ export class Settings {
         duplicateInput.focus();
       }
       showToast(t('settings.duplicateEpgSource'));
-      return;
+      return false;
     }
 
     // A re-pointed account loses its old snapshot on save; keep the one its picker just reviewed.
@@ -3725,7 +3780,9 @@ export class Settings {
         !== JSON.stringify(previousManualEpgSources)
       || sig(stored) !== sig(nextSources)
       || offsetSig(this.storedEpgOffsets) !== offsetSig(this.epgOffsets);
+    this.dirty = false;
     this.onSave(dataChanged ? 'reload' : 'apply');
+    return true;
   }
 
   private setupInfoRequest = 0;

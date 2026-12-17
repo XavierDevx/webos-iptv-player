@@ -9,6 +9,9 @@ interface ConfirmationOptions {
   message: string;
   confirmLabel: string;
   cancelLabel: string;
+  // A third action between the two, for a choice that is neither.
+  alternateLabel?: string;
+  onAlternate?: () => void;
   // Off for a confirm that destroys nothing.
   danger?: boolean;
   // The action waits on something the message is still working out.
@@ -21,10 +24,12 @@ interface ConfirmationOptions {
   defaultFocus?: 'confirm' | 'cancel';
 }
 
+type Choice = 'confirm' | 'alternate' | 'cancel';
+
 export class ConfirmationPrompt {
   private el: HTMLElement | null = null;
   private options: ConfirmationOptions | null = null;
-  private focus: 'confirm' | 'cancel' = 'cancel';
+  private focus: Choice = 'cancel';
   private scope: FocusScope | null = null;
 
   // `id` names the focus scope, registered on the first show.
@@ -85,13 +90,14 @@ export class ConfirmationPrompt {
     switch (action) {
       case 'left':
         if (this.options?.busy) break;
-        this.moveTo('confirm', 'key');
+        this.moveTo(this.neighbor(-1), 'key');
         break;
       case 'right':
-        this.moveTo('cancel', 'key');
+        this.moveTo(this.neighbor(1), 'key');
         break;
       case 'select':
-        this.focus === 'confirm' && !this.options?.busy ? this.confirm() : this.cancel();
+        if (this.focus === 'alternate') this.alternate();
+        else this.focus === 'confirm' && !this.options?.busy ? this.confirm() : this.cancel();
         break;
       case 'back':
         if (this.options?.onBack) {
@@ -105,7 +111,17 @@ export class ConfirmationPrompt {
     }
   }
 
-  private moveTo(focus: 'confirm' | 'cancel', via: Via): void {
+  private actions(): Choice[] {
+    return this.options?.alternateLabel ? ['confirm', 'alternate', 'cancel'] : ['confirm', 'cancel'];
+  }
+
+  private neighbor(step: -1 | 1): Choice {
+    const actions = this.actions();
+    const index = actions.indexOf(this.focus) + step;
+    return actions[Math.max(0, Math.min(actions.length - 1, index))];
+  }
+
+  private moveTo(focus: Choice, via: Via): void {
     this.focus = focus;
     this.scope?.focus(focus, via);
     Focus.flush();
@@ -117,6 +133,12 @@ export class ConfirmationPrompt {
     options?.onConfirm();
   }
 
+  private alternate(): void {
+    const options = this.options;
+    this.hide();
+    options?.onAlternate?.();
+  }
+
   private cancel(): void {
     const options = this.options;
     this.hide();
@@ -126,13 +148,17 @@ export class ConfirmationPrompt {
   private render(): void {
     if (!this.el || !this.options) return;
     morph(this.el, html`
-      <div class="confirmation-dialog">
+      <div class="confirmation-dialog ${this.options.alternateLabel ? 'has-alternate' : ''}">
         <h2 class="confirmation-title">${this.options.title}</h2>
         <p class="confirmation-message">${this.options.message}</p>
         <div class="confirmation-buttons">
           <button class="confirmation-btn ${this.options.danger === false ? '' : 'danger'}"
                   ${raw(this.options.busy ? 'disabled' : 'data-focusable')}
                   data-key="confirm" data-confirm-action="confirm">${this.options.confirmLabel}</button>
+          ${this.options.alternateLabel
+            ? html`<button class="confirmation-btn danger" data-focusable
+                  data-key="alternate" data-confirm-action="alternate">${this.options.alternateLabel}</button>`
+            : ''}
           <button class="confirmation-btn" data-focusable
                   data-key="cancel" data-confirm-action="cancel">${this.options.cancelLabel}</button>
         </div>
@@ -144,13 +170,21 @@ export class ConfirmationPrompt {
     this.el!.addEventListener('nav:hover', (event: Event) => {
       const button = (event.target as HTMLElement).closest<HTMLElement>('[data-confirm-action]');
       if (!button || (button as HTMLButtonElement).disabled) return;
-      this.moveTo(button.dataset.confirmAction === 'confirm' ? 'confirm' : 'cancel', 'pointer');
+      this.moveTo(actionOf(button), 'pointer');
     });
 
     this.el!.addEventListener('click', (event: MouseEvent) => {
       const button = (event.target as HTMLElement).closest<HTMLElement>('[data-confirm-action]');
       if (!button || (button as HTMLButtonElement).disabled) return;
-      button.dataset.confirmAction === 'confirm' ? this.confirm() : this.cancel();
+      const action = actionOf(button);
+      if (action === 'confirm') this.confirm();
+      else if (action === 'alternate') this.alternate();
+      else this.cancel();
     });
   }
+}
+
+function actionOf(button: HTMLElement): Choice {
+  const action = button.dataset.confirmAction;
+  return action === 'confirm' || action === 'alternate' ? action : 'cancel';
 }

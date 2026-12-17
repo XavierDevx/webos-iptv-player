@@ -109,6 +109,20 @@ export const settingsScreens: Screen[] = [
     },
   },
   {
+    ...CONFIRMATION,
+    name: 'Unsaved changes prompt',
+    scope: 'prompt.settings',
+    async open(page) {
+      await openTab(page, 'settings');
+      await page.locator('#view-settings .settings-nav-item[data-settings-target="appearance"]').click();
+      await page.locator('.theme-swatch[data-theme-id="ember"]').click();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.confirmation-prompt .confirmation-btn')).toHaveCount(3);
+      await page.mouse.move(1, 1);
+      await expect(page.locator('.confirmation-prompt .focused')).toHaveCount(1);
+    },
+  },
+  {
     name: 'Theme editor',
     scope: 'prompt.theme_editor_view:view',
     root: '.theme-editor-host',

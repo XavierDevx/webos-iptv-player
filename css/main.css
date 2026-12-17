@@ -485,6 +485,11 @@ button:not(:disabled):not(.account-avatar):not(.toggle-option):not(.source-toggl
   text-align: center;
 }
 
+/* Three actions stay on one line in most languages. */
+.confirmation-dialog.has-alternate {
+  max-width: calc(960px * var(--font-scale));
+}
+
 /* Four actions fit on one line in most languages. */
 .catchup-resume-dialog {
   max-width: calc(1120px * var(--font-scale));
@@ -503,9 +508,16 @@ button:not(:disabled):not(.account-avatar):not(.toggle-option):not(.source-toggl
   white-space: pre-line;
 }
 
-.reminder-buttons,
+.reminder-buttons {
+  display: flex;
+  gap: 24px;
+  justify-content: center;
+}
+
+/* Up to three actions: a label that doesn't fit takes its button to the next line. */
 .confirmation-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 24px;
   justify-content: center;
 }

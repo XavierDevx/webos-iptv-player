@@ -3898,6 +3898,22 @@ describe('Settings Xtream Live categories', () => {
     expect(xtreamMock.getLiveCategories).not.toHaveBeenCalled();
   });
 
+  it('marks a changed picker result as an unsaved edit and an unchanged one as none', async () => {
+    state.playlists = [account()];
+    settings.render();
+    click('#xtream-entries .xtream-live-categories');
+    await flush();
+    Focus.owner()!.handle('back');
+    expect(settings.hasUnsavedEdits()).toBe(false);
+
+    click('#xtream-entries .xtream-live-categories');
+    await flush();
+    picker()!.querySelector<HTMLElement>('[data-category-id="c2"]')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    Focus.owner()!.handle('yellow');
+    expect(settings.hasUnsavedEdits()).toBe(true);
+  });
+
   it('saves the picker result for the same account and records a reviewed snapshot', async () => {
     state.playlists = [account()];
     snapshots.set('x1', { knownIds: ['c1', 'c9'], announcedIds: ['c3'], counts: { c1: 5, c9: 2 } });
@@ -4105,5 +4121,215 @@ describe('Settings re-render', () => {
     expect(container.querySelector('#playlist-entries img')).toBeNull();
     expect(container.querySelector('.playlist-header-row label')!.textContent).toBe(XSS);
     expect(container.querySelector<HTMLInputElement>('.playlist-name')!.value).toBe(XSS);
+  });
+});
+
+describe('Settings unsaved edits', () => {
+  const type = (selector: string, value: string) => {
+    const input = container.querySelector<HTMLInputElement>(selector)!;
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const bodyClick = (selector: string) => document.querySelector<HTMLElement>(selector)!
+    .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+  beforeEach(() => {
+    state.playlists = [{ id: 'p1', name: 'Alpha', url: 'http://host/a' }];
+    PlaylistService.epgSources = [{ url: 'http://host/a.xml', playlistIds: ['p1'], kind: 'm3u' }];
+    settings.render();
+  });
+
+  it('starts a fresh render with no edits', () => {
+    expect(settings.hasUnsavedEdits()).toBe(false);
+  });
+
+  it.each([
+    ['typing in a playlist field', () => type('.playlist-url', 'http://host/b')],
+    ['typing in a credential field', () => type('#subdl-key', 'key')],
+    ['choosing a dropdown option', () => click('#text-size .dropdown-option[data-dropdown-value="130"]')],
+    ['a toggle option', () => click('#live-preview-setting .toggle-option[data-value="on"]')],
+    ['a theme swatch', () => click('.theme-swatch[data-theme-id="arctic"]')],
+    ['an EPG offset step', () => click('.epg-offset-step')],
+    ['adding a playlist row', () => click('#add-playlist')],
+    ['removing a playlist row', () => click('.remove-playlist')],
+    ['adding an Xtream account', () => click('#add-xtream')],
+    ['adding a manual EPG source', () => click('#add-epg-source')],
+    ['switching a source off', () => click('#playlist-entries .source-toggle')],
+  ])('marks %s as an edit', (_name, edit) => {
+    edit();
+    expect(settings.hasUnsavedEdits()).toBe(true);
+  });
+
+  it('marks a kept custom theme as an edit', () => {
+    click('[data-theme-action="customize"]');
+    bodyClick('[data-theme-save]');
+    expect(settings.hasUnsavedEdits()).toBe(true);
+  });
+
+  it.each([
+    ['typing in the language search', () => {
+      click('#os-pref-lang .dropdown-trigger');
+      click('#os-pref-lang .dropdown-option[data-dropdown-value="more"]');
+      type('#os-language-search', 'fr');
+    }],
+    ['picking which EPG source to adjust', () => click('#epg-offset-source .dropdown-option')],
+    ['opening a dropdown without choosing', () => click('#text-size .dropdown-trigger')],
+    ['jumping to a category', () => click('.settings-nav-item[data-settings-target="playback"]')],
+    ['hovering a swatch', () => container.querySelector<HTMLElement>('.theme-swatch[data-theme-id="arctic"]')!
+      .dispatchEvent(new CustomEvent('nav:hover', { bubbles: true }))],
+    ['moving focus', () => { Focus.owner()!.handle('down'); Focus.owner()!.handle('down'); }],
+    ['opening and canceling Clear cache', () => {
+      click('#clear-cache');
+      document.querySelector<HTMLElement>('[data-confirm-action="cancel"]')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    }],
+  ])('does not mark %s as an edit', (_name, act) => {
+    act();
+    expect(settings.hasUnsavedEdits()).toBe(false);
+  });
+
+  it('clears the flag when the form is rendered again', () => {
+    click('#add-playlist');
+    settings.render();
+    expect(settings.hasUnsavedEdits()).toBe(false);
+  });
+
+  it('clears the flag once Save goes through', () => {
+    click('.theme-swatch[data-theme-id="arctic"]');
+    click('#save-settings');
+    expect(onSave).toHaveBeenCalled();
+    expect(settings.hasUnsavedEdits()).toBe(false);
+  });
+
+  it('keeps the flag when Save is refused', () => {
+    click('#add-epg-source');
+    click('#add-epg-source');
+    for (const input of container.querySelectorAll<HTMLInputElement>('.manual-epg-url')) input.value = 'http://host/dup.xml';
+    click('#save-settings');
+    expect(onSave).not.toHaveBeenCalled();
+    expect(settings.hasUnsavedEdits()).toBe(true);
+  });
+
+  // A control kind is its id, else its class, else its data-key prefix. A kind
+  // missing from both lists fails here, so a new control must be classified.
+  const EDIT_KINDS = [
+    'add-playlist', 'add-epg-source', 'add-xtream', 'remove-playlist', 'remove-epg-source', 'remove-xtream',
+    'move-epg-earlier', 'move-epg-later', 'epg-scope-option', 'source-toggle', 'toggle-option',
+    'epg-offset-step', 'epg-offset-value', 'theme-swatch', 'dropdown-option',
+    'playlist-url', 'playlist-name', 'xtream-url', 'xtream-name', 'xtream-username', 'xtream-password',
+    'manual-epg-url', 'subdl-key', 'assrt-key', 'os-key', 'os-user', 'os-pass',
+    'ai-base-url', 'ai-model', 'ai-extra-headers', 'ai-api-key', 'xtream-live-categories',
+    'theme-new', 'theme-action', 'xtream-output',
+  ];
+  const NON_EDIT_KINDS = [
+    'settings-nav-item', 'dropdown-trigger', 'save-settings', 'cancel-settings', 'refresh-data', 'clear-cache',
+    'reset-app', 'reset-pairing', 'reset-customization', 'clear-recently-watched', 'clear-continue-watching',
+    'clear-watchlist', 'check-xtream', 'check-channel-health', 'pause-channel-health', 'cancel-channel-health',
+    'edit-channel-list', 'manage-reminders', 'manage-parental-controls', 'ai-test-connection', 'remove-upload',
+    'os-language-search',
+  ];
+  const kindOf = (el: HTMLElement): string => {
+    if (el.id) return el.id;
+    const known = [...EDIT_KINDS, ...NON_EDIT_KINDS].find(kind => el.classList.contains(kind));
+    return known ?? (el.dataset.key ?? '').split(':')[0].replace(/-?\d+$/, '');
+  };
+
+  it('classifies every focusable control kind as an edit or not', () => {
+    state.playlists = [{ id: 'p1', name: 'Alpha', url: 'http://host/a' }];
+    settings.render();
+    const known = new Set([...EDIT_KINDS, ...NON_EDIT_KINDS]);
+    const unknown = Array.from(container.querySelectorAll<HTMLElement>('[data-focusable]'))
+      .map(kindOf)
+      .filter(kind => !known.has(kind));
+    expect(Array.from(new Set(unknown))).toEqual([]);
+  });
+});
+
+describe('Settings.confirmLeave', () => {
+  let proceed: Mock<() => void>;
+  let stay: Mock<(refused: boolean) => void>;
+  const buttons = () => Array.from(document.querySelectorAll('.confirmation-btn')).map(el => el.textContent?.trim());
+  const focusedKey = () => document.querySelector('.confirmation-btn.focused')?.getAttribute('data-key');
+
+  beforeEach(() => {
+    proceed = vi.fn<() => void>();
+    stay = vi.fn<(refused: boolean) => void>();
+    state.playlists = [{ id: 'p1', name: 'Alpha', url: 'http://host/a' }];
+    settings.render();
+  });
+
+  const editThenLeave = (): boolean => {
+    click('.theme-swatch[data-theme-id="arctic"]');
+    return settings.confirmLeave(proceed, stay);
+  };
+
+  it('returns false and shows nothing when nothing was edited', () => {
+    expect(settings.confirmLeave(proceed, stay)).toBe(false);
+    expect(settings.isPromptVisible).toBe(false);
+    expect(proceed).not.toHaveBeenCalled();
+  });
+
+  it('shows Save, Discard and Keep editing with Save focused', () => {
+    expect(editThenLeave()).toBe(true);
+    expect(document.querySelector('.confirmation-title')?.textContent).toBe('Unsaved changes');
+    expect(document.querySelector('.confirmation-message')?.textContent)
+      .toBe('Some changes haven\'t been saved yet.');
+    expect(buttons()).toEqual(['Save Changes', 'Discard', 'Keep editing']);
+    expect(focusedKey()).toBe('confirm');
+  });
+
+  it('saves through the same path as the Save button when Enter is pressed', () => {
+    editThenLeave();
+    Focus.owner()!.handle('select');
+    expect(storageMock.setTheme).toHaveBeenCalledWith('arctic');
+    expect(onSave).toHaveBeenCalledWith('apply');
+    expect(proceed).not.toHaveBeenCalled();
+    expect(settings.isPromptVisible).toBe(false);
+  });
+
+  it('proceeds without saving on Discard', () => {
+    editThenLeave();
+    Focus.owner()!.handle('right');
+    Focus.owner()!.handle('select');
+    expect(proceed).toHaveBeenCalledTimes(1);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(storageMock.setTheme).not.toHaveBeenCalled();
+    expect(settings.isPromptVisible).toBe(false);
+  });
+
+  it('stays, with the edits kept, on Keep editing and on Back', () => {
+    editThenLeave();
+    Focus.owner()!.handle('right');
+    Focus.owner()!.handle('right');
+    Focus.owner()!.handle('select');
+    expect(stay).toHaveBeenCalledTimes(1);
+    expect(stay).toHaveBeenLastCalledWith(false);
+
+    settings.confirmLeave(proceed, stay);
+    Focus.owner()!.handle('back');
+    expect(stay).toHaveBeenCalledTimes(2);
+    expect(proceed).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(settings.hasUnsavedEdits()).toBe(true);
+  });
+
+  it('keeps Settings open and the edits when Save is refused', () => {
+    click('#add-epg-source');
+    click('#add-epg-source');
+    for (const input of container.querySelectorAll<HTMLInputElement>('.manual-epg-url')) input.value = 'http://host/dup.xml';
+    expect(settings.confirmLeave(proceed, stay)).toBe(true);
+    Focus.owner()!.handle('select');
+    expect(onSave).not.toHaveBeenCalled();
+    expect(proceed).not.toHaveBeenCalled();
+    expect(stay).toHaveBeenCalledWith(true);
+    expect(settings.hasUnsavedEdits()).toBe(true);
+    expect(settings.isPromptVisible).toBe(false);
+  });
+
+  it('does not call stay when Save goes through', () => {
+    editThenLeave();
+    Focus.owner()!.handle('select');
+    expect(onSave).toHaveBeenCalledWith('apply');
+    expect(stay).not.toHaveBeenCalled();
   });
 });

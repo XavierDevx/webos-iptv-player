@@ -177,3 +177,4 @@ Never reintroduce these for the concept named.
 | Channel tidy-up | Clean up / 清理 / Bereinigen / Limpiar / Nettoyer (read as deleting), 一键整理, Auto-organize, Ordenar (es sort), Riordina (it reorder), Düzenle (tr Edit), a bare Tidy up / 整理 (doesn't say what), 频道整理 (a noun among verb buttons) | Tidy up channels / 整理频道 |
 | Tidy-up review actions | Accept / Accepted / 接受 (reads as accepting an offer) | Apply / Applied / 应用 |
 | Duplicate tag | a bare "Duplicate" (translated as the verb "copy"), Hide duplicate | Duplicate of “{name}” |
+| Leaving Settings with unsaved edits | You have changes that haven't been saved. (second person; the app's prompts are impersonal), Don't save / Cancel changes (the second reads as the Cancel button), reusing `theme.discard` (Отменить / Скасувати / Sil / Annulla modifiche read as cancel or delete) | Unsaved changes / Some changes haven't been saved yet. / Save Changes · Discard · Keep editing / 有未保存的更改 · 放弃 · 继续编辑 |

@@ -972,7 +972,26 @@ class App {
   }
 
   // Map a tab-bar section to its view and show it (Live = the channels view).
-  private switchSection(section: Section): void {
+  // Edits left in Settings are lost on exit, so a way out that bypasses Save asks first.
+  private leaveSettings(proceed: () => void, stay?: (refused: boolean) => void): void {
+    if (this.isCurrentView('settings') && this.settings.confirmLeave(proceed, stay)) return;
+    proceed();
+  }
+
+  private switchSection(section: Section, skipSettingsGuard = false): void {
+    // Search only opens its box over the view, and a click on the shown Settings tab
+    // re-renders Settings, which drops the edits; both other cases leave or reset it.
+    if (!skipSettingsGuard && section !== 'search' && this.isCurrentView('settings')) {
+      this.leaveSettings(
+        () => this.switchSection(section, true),
+        (refused) => {
+          this.tabBar.setActive('settings');
+          // A refused Save put the focus on the field to fix; the bar must not keep it too.
+          if (refused) this.tabBar.blur();
+        },
+      );
+      return;
+    }
     if (section !== 'live' && this.channelList.isEditing) this.channelList.exitEditMode();
     if (section !== 'movies' && section !== 'search') this.movies.deactivate();
     if (section !== 'series' && section !== 'search') this.series.deactivate();
@@ -1719,9 +1738,11 @@ class App {
       }
       if (currentView === 'settings') {
         if (this.settings.dismissDropdown()) return;
-        this.tabBar.setActive('live');
-        this.channelList.render();
-        this.showView('channels');
+        this.leaveSettings(() => {
+          this.tabBar.setActive('live');
+          this.channelList.render();
+          this.showView('channels');
+        });
         return;
       }
       if (currentView === 'reminders') {

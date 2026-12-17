@@ -147,3 +147,71 @@ describe('ConfirmationPrompt', () => {
     expect(document.body.lastElementChild?.classList.contains('confirmation-prompt')).toBe(true);
   });
 });
+
+describe('ConfirmationPrompt with an alternate action', () => {
+  let onAlternate: Mock<() => void>;
+  const keys = (selector: string): (string | null)[] =>
+    Array.from(document.querySelectorAll(selector)).map((el) => el.getAttribute('data-key'));
+
+  beforeEach(() => {
+    onAlternate = vi.fn<() => void>();
+    prompt.hide();
+    prompt.show({
+      title: 'Unsaved', message: 'Changes', confirmLabel: 'Save', alternateLabel: 'Discard',
+      cancelLabel: 'Keep', danger: false, onConfirm, onCancel, onAlternate,
+    });
+  });
+
+  it('renders the alternate between confirm and cancel', () => {
+    expect(keys('.confirmation-btn')).toEqual(['confirm', 'alternate', 'cancel']);
+    expect(document.querySelector('[data-key="alternate"]')!.classList.contains('danger')).toBe(true);
+  });
+
+  it('walks all three actions with left and right', () => {
+    prompt.handleAction('right');
+    prompt.handleAction('right');
+    expect(keys('.focused')).toEqual(['cancel']);
+    prompt.handleAction('left');
+    expect(keys('.focused')).toEqual(['alternate']);
+    prompt.handleAction('left');
+    expect(keys('.focused')).toEqual(['confirm']);
+    prompt.handleAction('right');
+    expect(keys('.focused')).toEqual(['alternate']);
+  });
+
+  it('activates the alternate without calling confirm or cancel', () => {
+    prompt.handleAction('right');
+    prompt.handleAction('select');
+    expect(onAlternate).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(prompt.visible).toBe(false);
+  });
+
+  it('cancels on Back', () => {
+    prompt.handleAction('back');
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onAlternate).not.toHaveBeenCalled();
+  });
+
+  it('follows the pointer onto the alternate and activates it on click', () => {
+    const alternate = document.querySelector<HTMLElement>('[data-confirm-action="alternate"]')!;
+    alternate.dispatchEvent(new CustomEvent('nav:hover', { bubbles: true }));
+    expect(keys('.focused')).toEqual(['alternate']);
+    alternate.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onAlternate).toHaveBeenCalledTimes(1);
+  });
+
+  it('widens the dialog only when an alternate is shown', () => {
+    expect(document.querySelector('.confirmation-dialog')!.classList.contains('has-alternate')).toBe(true);
+    prompt.hide();
+    prompt.show({ title: 'T', message: 'M', confirmLabel: 'Yes', cancelLabel: 'No', onConfirm, onCancel });
+    expect(document.querySelector('.confirmation-dialog')!.classList.contains('has-alternate')).toBe(false);
+  });
+
+  it('renders two buttons without an alternate label', () => {
+    prompt.hide();
+    prompt.show({ title: 'T', message: 'M', confirmLabel: 'Yes', cancelLabel: 'No', onConfirm, onCancel });
+    expect(keys('.confirmation-btn')).toEqual(['confirm', 'cancel']);
+  });
+});

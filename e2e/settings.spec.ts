@@ -2353,3 +2353,189 @@ test.describe('Settings multilingual search', () => {
       JSON.parse(localStorage.getItem('iptv_llm') || '{}').features?.['search-expansion'])).toBe(true);
   });
 });
+
+test.describe('Settings unsaved edits', () => {
+  const prompt = (page: Page) => page.locator('.confirmation-prompt:not(.hidden)');
+  const theme = (page: Page) => page.evaluate(() => document.documentElement.dataset.theme);
+  const storedTheme = (page: Page) => page.evaluate(() => localStorage.getItem('iptv_theme'));
+
+  // Appearance, then the first theme tile, then the next one, picked with OK.
+  async function pickEmber(page: Page): Promise<void> {
+    await page.goto('/');
+    await page.locator('[data-settings-target="appearance"]').click();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.theme-swatch.active')).toHaveAttribute('data-theme-id', 'ember');
+  }
+
+  test('Back after picking a theme asks, with Save focused, and Enter saves it', async ({ page }) => {
+    await pickEmber(page);
+    await page.keyboard.press('Escape');
+    await expect(prompt(page)).toBeVisible();
+    await expect(prompt(page).locator('.confirmation-btn')).toHaveText(['Save Changes', 'Discard', 'Keep editing']);
+    await expect(prompt(page).locator('.confirmation-btn.focused')).toHaveAttribute('data-key', 'confirm');
+    await page.keyboard.press('Enter');
+    await expect(prompt(page)).toHaveCount(0);
+    await expect.poll(() => storedTheme(page)).toBe('"ember"');
+    expect(await theme(page)).toBe('ember');
+  });
+
+  test('Discard leaves with the saved theme restored and nothing stored', async ({ page }) => {
+    await pickEmber(page);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(prompt(page)).toHaveCount(0);
+    await expect(page.locator('#view-settings')).toBeHidden();
+    expect(await theme(page)).toBe('midnight');
+    expect(await storedTheme(page)).not.toBe('"ember"');
+  });
+
+  test('Keep editing and a second Back stay in Settings with the pick previewed', async ({ page }) => {
+    await pickEmber(page);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(prompt(page)).toHaveCount(0);
+    await expect(page.locator('#view-settings')).toBeVisible();
+    expect(await theme(page)).toBe('ember');
+
+    await page.keyboard.press('Escape');
+    await expect(prompt(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(prompt(page)).toHaveCount(0);
+    await expect(page.locator('#view-settings')).toBeVisible();
+  });
+
+  test('Back without edits leaves at once, with no prompt', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('#view-settings')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(prompt(page)).toHaveCount(0);
+    await expect(page.locator('#view-settings')).toBeHidden();
+  });
+
+  test('a tab switch with edits asks, and Keep editing keeps the Settings tab', async ({ page }) => {
+    await routePlaylist(page);
+    await seedPlaylist(page);
+    await page.goto('/');
+    await liveLoaded(page);
+    await enterTab(page, 'settings');
+    await page.locator('[data-settings-target="appearance"]').click();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+
+    await enterTab(page, 'live');
+    await expect(prompt(page)).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#view-settings')).toBeVisible();
+    await expect(page.locator('.tab-bar-item[data-section="settings"]')).toHaveClass(/\bactive\b/);
+
+    await enterTab(page, 'live');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#view-settings')).toBeHidden();
+    await expect(page.locator('#view-channels')).toBeVisible();
+    expect(await theme(page)).toBe('midnight');
+  });
+
+  // The channel list is up, Settings is open, and a theme is picked but not saved.
+  async function editWithTabBar(page: Page): Promise<void> {
+    await routePlaylist(page);
+    await seedPlaylist(page);
+    await page.goto('/');
+    await liveLoaded(page);
+    await enterTab(page, 'settings');
+    await page.locator('[data-settings-target="appearance"]').click();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.theme-swatch.active')).toHaveAttribute('data-theme-id', 'ember');
+  }
+
+  test('opening Search from Settings with edits shows no prompt and keeps the edits', async ({ page }) => {
+    await editWithTabBar(page);
+    await enterTab(page, 'search');
+    await expect(prompt(page)).toHaveCount(0);
+    await expect(page.locator('#view-settings')).toBeVisible();
+    expect(await theme(page)).toBe('ember');
+  });
+
+  test('clicking the Settings tab while in Settings with edits asks, and Discard renders it afresh', async ({ page }) => {
+    await editWithTabBar(page);
+    await enterTab(page, 'settings');
+    await expect(prompt(page)).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(prompt(page)).toHaveCount(0);
+    expect(await theme(page)).toBe('ember');
+
+    await enterTab(page, 'settings');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(prompt(page)).toHaveCount(0);
+    await expect(page.locator('#view-settings')).toBeVisible();
+    await expect(page.locator('.theme-swatch.active')).toHaveAttribute('data-theme-id', 'midnight');
+    expect(await theme(page)).toBe('midnight');
+  });
+
+  test('a refused Save from the prompt keeps the Settings tab active and shows one ring', async ({ page }) => {
+    await editWithTabBar(page);
+    await page.locator('[data-settings-target="guide"]').click();
+    for (let i = 0; i < 2; i++) await page.locator('#add-epg-source').click();
+    for (const input of await page.locator('.manual-epg-url').all()) await input.fill('http://host.example.com/dup.xml');
+    await enterTab(page, 'epg');
+    await expect(prompt(page)).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(prompt(page)).toHaveCount(0);
+    await expect(page.locator('#view-settings')).toBeVisible();
+    await expect(page.locator('.tab-bar-item[data-section="settings"]')).toHaveClass(/\bactive\b/);
+    await expect(page.locator('.tab-bar-item[data-section="epg"]')).not.toHaveClass(/\bactive\b/);
+  });
+
+  test('a refused Save from the prompt on a tab-bar preview leaves one ring and the Settings tab', async ({ page }) => {
+    await editWithTabBar(page);
+    await page.locator('[data-settings-target="guide"]').click();
+    for (let i = 0; i < 2; i++) await page.locator('#add-epg-source').click();
+    for (const input of await page.locator('.manual-epg-url').all()) await input.fill('http://host.example.com/dup.xml');
+    await page.locator('[data-settings-target="guide"]').click();
+    const barFocused = () => page.evaluate(() => !!document.querySelector('.tab-bar-item.focused'));
+    for (let i = 0; i < 40 && !await barFocused(); i++) await page.keyboard.press('ArrowUp');
+    expect(await barFocused()).toBe(true);
+    await page.keyboard.press('ArrowLeft');
+    await expect(prompt(page)).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(prompt(page)).toHaveCount(0);
+    await expect(page.locator('#view-settings')).toBeVisible();
+    await expect(page.locator('.tab-bar-item[data-section="settings"]')).toHaveClass(/\bactive\b/);
+    await expect(page.locator('.tab-bar-item.focused')).toHaveCount(0);
+  });
+
+  test('the prompt keeps its three buttons inside the dialog at text size 150 in German', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('iptv_locale', JSON.stringify('de'));
+      localStorage.setItem('iptv_text_size', JSON.stringify('150'));
+    });
+    await page.goto('/');
+    await page.locator('[data-settings-target="appearance"]').click();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await expect(prompt(page)).toBeVisible();
+
+    const fit = await page.evaluate(() => {
+      const dialog = document.querySelector('.confirmation-prompt:not(.hidden) .confirmation-dialog')!.getBoundingClientRect();
+      return Array.from(document.querySelectorAll('.confirmation-prompt:not(.hidden) .confirmation-btn'))
+        .map(el => el.getBoundingClientRect())
+        .every(r => r.left >= dialog.left && r.right <= dialog.right && r.bottom <= dialog.bottom);
+    });
+    expect(fit).toBe(true);
+  });
+});
