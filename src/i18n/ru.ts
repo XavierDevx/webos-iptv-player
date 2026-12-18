@@ -264,6 +264,7 @@ export const RU_MESSAGES = {
   'player.aspectZoom': 'Увеличение',
   'player.aspectRatioFailed': 'Не удалось применить этот формат экрана.',
   'player.videoQuality': 'Качество видео',
+  'player.audioOnly': 'Только аудио',
   'player.phoneRemote': 'Пульт на телефоне',
   'player.qualityAuto': 'Автоматически',
   'player.qualityHighest': 'Максимальное',

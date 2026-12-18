@@ -1305,6 +1305,35 @@ describe('Player playlist movie files', () => {
       expect(tsEvents(info)).toEqual([expect.stringContaining('outcome=file duration=1800')]);
     });
 
+    it('drops the Audio Only screen when the channel turns out to be a movie file', () => {
+      document.body.insertAdjacentHTML('beforeend', '<div id="radio-screen" class="hidden"></div>');
+      const radio = (player as unknown as { radio: { isShown(): boolean } }).radio;
+      playTs(tsVideo(1800));
+      player.toggleAudioOnly();
+      expect(radio.isShown()).toBe(true);
+
+      loaded();
+
+      expect(player.canSeek()).toBe(true);
+      expect(radio.isShown()).toBe(false);
+      expect(document.getElementById('radio-screen')!.classList.contains('hidden')).toBe(true);
+    });
+
+    it('brings the Audio Only screen back when the movie file turns live again', () => {
+      document.body.insertAdjacentHTML('beforeend', '<div id="radio-screen" class="hidden"></div>');
+      const radio = (player as unknown as { radio: { isShown(): boolean } }).radio;
+      playTs(tsVideo(1800));
+      player.toggleAudioOnly();
+      loaded();
+      expect(radio.isShown()).toBe(false);
+
+      report(Infinity, Infinity);
+      video.dispatchEvent(new Event('durationchange'));
+
+      expect(player.canSeek()).toBe(false);
+      expect(radio.isShown()).toBe(true);
+    });
+
     it.each([
       ['Infinity', Infinity, Infinity],
       ['0, as webOS 4 does', 0, 0],
@@ -6838,6 +6867,69 @@ describe('audio User-Agent fallback', () => {
     const last = load.mock.calls[load.mock.calls.length - 1][2];
     expect(last?.forceProxy).toBeUndefined();
     expect(internals().audioFallback.state('http://host/radio')).toBe('none');
+  });
+});
+
+describe('Player audio only', () => {
+  const picture = (el: HTMLVideoElement) => {
+    Object.defineProperty(el, 'videoWidth', { configurable: true, get: () => 1280 });
+    Object.defineProperty(el, 'videoHeight', { configurable: true, get: () => 720 });
+  };
+
+  it('is not available before a channel plays', () => {
+    expect(player.getAudioOnly()).toBeNull();
+  });
+
+  it('is available and off while a live channel plays', async () => {
+    player.play(0);
+    await flush();
+
+    expect(player.getAudioOnly()).toBe(false);
+  });
+
+  it('is not available for a catch-up, a movie, or a movie file', async () => {
+    player.play(0, CATCHUP);
+    await flush();
+    expect(player.getAudioOnly()).toBeNull();
+
+    player.playVod({
+      url: 'http://host/movie/u/p/10.mp4', title: 'Movie One', poster: '', accountId: 'x1', itemId: '10',
+      kind: 'vod', resumeSecs: 0, subtitles: [], onBack: vi.fn(),
+    });
+    await flush();
+    expect(player.getAudioOnly()).toBeNull();
+
+    playlistMock.getByIndex.mockReturnValue({ ...CHANNEL, url: 'http://host/film.mp4' });
+    player.play(0);
+    await flush();
+    expect(player.getAudioOnly()).toBeNull();
+  });
+
+  it('toggles the mode and keeps the radio screen over a picture', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="radio-screen" class="hidden"></div>');
+    picture(video);
+    player.play(0);
+    await flush();
+    video.dispatchEvent(new Event('loadedmetadata'));
+    const radio = (player as unknown as { radio: { isShown(): boolean } }).radio;
+    expect(radio.isShown()).toBe(false);
+
+    player.toggleAudioOnly();
+
+    expect(player.getAudioOnly()).toBe(true);
+    expect(radio.isShown()).toBe(true);
+    expect(document.getElementById('radio-screen')!.classList.contains('hidden')).toBe(false);
+
+    player.toggleAudioOnly();
+
+    expect(player.getAudioOnly()).toBe(false);
+    expect(radio.isShown()).toBe(false);
+  });
+
+  it('does nothing when no live channel plays', () => {
+    player.toggleAudioOnly();
+
+    expect(player.getAudioOnly()).toBeNull();
   });
 });
 

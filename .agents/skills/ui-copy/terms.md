@@ -18,6 +18,7 @@ a new term after review, add a row here.
 | Resume playback | Resume | 继续播放 |
 | EPG time offset | EPG time correction | EPG 时间校正 |
 | Audio track | Audio track | 音轨 |
+| Player menu toggle that keeps the radio screen over the picture | Audio Only (rejected: Audio mode, which reads as a sound setting; Radio mode; Hide video; Listen mode) | 仅音频 |
 | The phone page used to drive the TV | Phone remote; Settings section: Remote and setup from your phone or computer | 手机遥控器；设置分区：用手机或电脑遥控和设置 |
 | Revoke every paired phone and computer | Reset pairing (rejected: Forget paired devices, which implies a device list) | 重置配对（不用：取消所有设备的配对） |
 | Animation modes | Full / Reduced / Essential | 完整 / 均衡 / 基础 |

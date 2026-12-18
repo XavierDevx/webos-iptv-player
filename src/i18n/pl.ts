@@ -264,6 +264,7 @@ export const PL_MESSAGES = {
   'player.aspectZoom': 'Zoom',
   'player.aspectRatioFailed': 'Nie udało się zastosować tego formatu obrazu.',
   'player.videoQuality': 'Jakość wideo',
+  'player.audioOnly': 'Tylko dźwięk',
   'player.phoneRemote': 'Pilot w telefonie',
   'player.qualityAuto': 'Automatyczna',
   'player.qualityHighest': 'Najwyższa',

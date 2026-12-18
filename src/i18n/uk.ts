@@ -264,6 +264,7 @@ export const UK_MESSAGES = {
   'player.aspectZoom': 'Збільшення',
   'player.aspectRatioFailed': 'Не вдалося застосувати цей формат екрана.',
   'player.videoQuality': 'Якість відео',
+  'player.audioOnly': 'Лише аудіо',
   'player.phoneRemote': 'Пульт на телефоні',
   'player.qualityAuto': 'Автоматично',
   'player.qualityHighest': 'Максимальна',

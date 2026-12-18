@@ -62,6 +62,7 @@ const PICK_ASPECT = '__aspect_ratio__';
 const OPEN_QUALITY = '__quality_open__';
 const PICK_QUALITY = '__quality_pick__';
 const OPEN_PHONE = '__phone_open__';
+const TOGGLE_AUDIO_ONLY = '__audio_only__';
 
 function qualityValue(state: QualityMenuState): string {
   if (state.override === 'auto') return t('player.qualityAuto');
@@ -161,6 +162,9 @@ export class PlayerMenu {
     // false hides the Phone Remote row.
     private phoneRemoteAvailable: () => boolean = () => false,
     private getPhoneRemote: () => Promise<ServiceInfo | null> = () => Promise.resolve(null),
+    // null hides the Audio Only row.
+    private getAudioOnly: () => boolean | null = () => null,
+    private toggleAudioOnly: () => void = () => {},
   ) {
     this.getCurrentChannel = getCurrentChannel;
     this.onAction = onAction;
@@ -407,6 +411,10 @@ export class PlayerMenu {
       this.openQuality();
     } else if (action === OPEN_PHONE) {
       this.openPhone();
+    } else if (action === TOGGLE_AUDIO_ONLY) {
+      this.toggleAudioOnly();
+      this.render();
+      this.resetTimer();
     } else if (action === BACK) {
       this.handleBack();
     } else if (action === PICK_AUDIO) {
@@ -573,6 +581,7 @@ export class PlayerMenu {
     const speed = this.getPlaybackRateState();
     const aspect = this.getAspectRatio();
     const quality = this.getQuality();
+    const audioOnly = this.getAudioOnly();
 
     const audioShown = tracks.length >= 2;
 
@@ -624,6 +633,15 @@ export class PlayerMenu {
             <span class="menu-icon aspect">${raw(ASPECT_ICON)}</span>
             <span class="menu-item-label">${t('player.aspectRatio')}</span>
             <span class="menu-item-value">${aspectLabel(aspect)}</span>
+          </div>
+        ` : ''}
+        ${audioOnly !== null ? html`
+          <div class="menu-item"
+               data-key="${TOGGLE_AUDIO_ONLY}"
+               data-focusable data-menu-action="${TOGGLE_AUDIO_ONLY}">
+            <span class="menu-icon audio">${raw(AUDIO_ICON)}</span>
+            <span class="menu-item-label">${t('player.audioOnly')}</span>
+            <span class="menu-item-value">${audioOnly ? t('common.on') : t('common.off')}</span>
           </div>
         ` : ''}
         ${speed.available ? html`

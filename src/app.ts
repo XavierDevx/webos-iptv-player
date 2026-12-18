@@ -323,6 +323,8 @@ class App {
       () => this.player.subtitleTranslationLanguages(),
       () => serviceBase() !== null,
       () => SetupClient.getInfo(),
+      () => this.player.getAudioOnly(),
+      () => this.player.toggleAudioOnly(),
     );
 
     this.movies = new Movies(this.views.movies, {

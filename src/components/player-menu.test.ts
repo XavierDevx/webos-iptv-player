@@ -796,6 +796,63 @@ describe('PlayerMenu', () => {
     });
   });
 
+  describe('audio only row', () => {
+    let audioOnly: boolean | null;
+    let toggleAudioOnly: Mock<() => void>;
+    const row = (): HTMLElement | null => el.querySelector('[data-menu-action="__audio_only__"]');
+
+    beforeEach(() => {
+      audioOnly = false;
+      toggleAudioOnly = vi.fn(() => { audioOnly = !audioOnly; });
+      // A fresh root, so the default menu's listeners stay out of these tests.
+      const fresh = el.cloneNode(false) as HTMLElement;
+      el.replaceWith(fresh);
+      el = fresh;
+      menu = new PlayerMenu(
+        container, getCurrentChannel, onAction,
+        getAudioTracks, selectAudioTrack,
+        getSubtitleTracks, selectSubtitleTrack,
+        getSubtitleOffsetState, openSubtitleOffset,
+        getPlaybackRateState, selectPlaybackRate,
+        subtitleSearchAvailable, openSubtitleSearch,
+        () => '16x9', vi.fn(),
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+        () => audioOnly, toggleAudioOnly,
+      );
+    });
+
+    it('is absent when the host reports no live channel', () => {
+      audioOnly = null;
+      menu.show();
+      expect(row()).toBeNull();
+    });
+
+    it('shows Off or On after the Aspect Ratio row', () => {
+      menu.show();
+      expect(row()?.querySelector('.menu-item-value')?.textContent).toBe('Off');
+      expect(items().slice(MENU_ACTIONS).map(item => item.dataset.key)).toEqual([
+        '__aspect_open__', '__audio_only__',
+      ]);
+      menu.hide();
+      audioOnly = true;
+      menu.show();
+      expect(row()?.querySelector('.menu-item-value')?.textContent).toBe('On');
+    });
+
+    it('toggles in place, stays open, updates its value, and keeps the focus on the row', () => {
+      menu.show();
+      for (let i = 0; i < items().indexOf(row()!); i++) menu.handleAction('down');
+      expect(row()?.classList.contains('focused')).toBe(true);
+      menu.handleAction('select');
+
+      expect(toggleAudioOnly).toHaveBeenCalledOnce();
+      expect(onAction).not.toHaveBeenCalled();
+      expect(menu.visible).toBe(true);
+      expect(row()?.querySelector('.menu-item-value')?.textContent).toBe('On');
+      expect(row()?.classList.contains('focused')).toBe(true);
+    });
+  });
+
   describe('aspect ratio sub-menu', () => {
     let aspect: AspectRatio;
     let selectAspectRatio: Mock<(mode: AspectRatio) => void>;

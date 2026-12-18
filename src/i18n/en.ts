@@ -258,6 +258,7 @@ export const EN_MESSAGES = {
   'player.aspectZoom': 'Zoom',
   'player.aspectRatioFailed': 'This aspect ratio could not be applied.',
   'player.videoQuality': 'Video Quality',
+  'player.audioOnly': 'Audio Only',
   'player.phoneRemote': 'Phone Remote',
   'player.qualityAuto': 'Auto',
   'player.qualityHighest': 'Highest',

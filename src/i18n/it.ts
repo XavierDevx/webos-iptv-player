@@ -254,6 +254,7 @@ export const IT_MESSAGES = {
   'player.aspectZoom': 'Zoom',
   'player.aspectRatioFailed': 'Impossibile applicare questo formato immagine.',
   'player.videoQuality': 'Qualità video',
+  'player.audioOnly': 'Solo audio',
   'player.phoneRemote': 'Telecomando sul telefono',
   'player.qualityAuto': 'Automatica',
   'player.qualityHighest': 'Massima',

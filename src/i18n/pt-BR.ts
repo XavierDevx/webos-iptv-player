@@ -256,6 +256,7 @@ export const PT_BR_MESSAGES = {
   'player.aspectZoom': 'Zoom',
   'player.aspectRatioFailed': 'Não foi possível aplicar esta proporção da tela.',
   'player.videoQuality': 'Qualidade do vídeo',
+  'player.audioOnly': 'Somente áudio',
   'player.phoneRemote': 'Controle remoto no celular',
   'player.qualityAuto': 'Automática',
   'player.qualityHighest': 'Máxima',

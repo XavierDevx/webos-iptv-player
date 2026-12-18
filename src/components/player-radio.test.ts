@@ -142,7 +142,9 @@ describe('PlayerRadio', () => {
   });
 
   it('hides when the element reports a size while shown', () => {
-    radio.beginLoad(channel(true));
+    radio.beginLoad(channel());
+    radio.mediaReady();
+    vi.advanceTimersByTime(GRACE);
     expect(radio.isShown()).toBe(true);
 
     setSize(1280, 720);
@@ -400,7 +402,7 @@ describe('PlayerRadio song title', () => {
     await settle();
     expect(fetchTitle).toHaveBeenCalledTimes(1);
 
-    current = other('ch2', 'Bravo');
+    current = { ...other('ch2', 'Bravo'), radio: false };
     radio.beginLoad(current);
     await vi.advanceTimersByTimeAsync(GRACE - 1);
     expect(fetchTitle).toHaveBeenCalledTimes(1);
@@ -468,7 +470,10 @@ describe('PlayerRadio song title', () => {
   });
 
   it('stops polling once a picture hides the screen, and leaves no timer behind', async () => {
+    current = { ...current, radio: false };
     radio.beginLoad(current);
+    radio.mediaReady();
+    await vi.advanceTimersByTimeAsync(GRACE);
     replies[0]({ ok: true, title: 'Artist 1 - Track 1' });
     await settle();
 
@@ -501,3 +506,106 @@ describe('PlayerRadio song title', () => {
   });
 });
 
+
+describe('PlayerRadio audio mode', () => {
+  it('keeps the screen of a channel tagged radio when its stream shows a picture', () => {
+    radio.beginLoad(channel(true));
+
+    setSize(1280, 720);
+    radio.resized();
+    radio.mediaReady();
+    vi.advanceTimersByTime(CONFIG.PLAYER.RADIO_PICTURE_POLL_MS * 2);
+
+    expect(radio.isShown()).toBe(true);
+    expect(element.classList.contains('hidden')).toBe(false);
+  });
+
+  it('shows no screen for an untagged channel with a picture while the mode is off', () => {
+    setSize(1280, 720);
+    radio.beginLoad(channel());
+    radio.mediaReady();
+    vi.advanceTimersByTime(GRACE * 2);
+
+    expect(radio.isShown()).toBe(false);
+  });
+
+  it('shows the screen over a picture when turned on and hides it when turned off', () => {
+    const logs = vi.spyOn(console, 'log');
+    setSize(1280, 720);
+    radio.beginLoad(channel());
+    radio.mediaReady();
+
+    radio.setAudioMode(true);
+
+    expect(radio.audioModeOn()).toBe(true);
+    expect(radio.isShown()).toBe(true);
+    expect(element.classList.contains('hidden')).toBe(false);
+    expect(logged(logs)).toContain('reason=mode');
+
+    radio.setAudioMode(false);
+
+    expect(radio.audioModeOn()).toBe(false);
+    expect(radio.isShown()).toBe(false);
+    expect(element.classList.contains('hidden')).toBe(true);
+  });
+
+  it('keeps the screen of a stream with no picture when turned off', () => {
+    radio.beginLoad(channel());
+    radio.mediaReady();
+    vi.advanceTimersByTime(GRACE);
+    expect(radio.isShown()).toBe(true);
+
+    radio.setAudioMode(true);
+    radio.setAudioMode(false);
+
+    expect(radio.isShown()).toBe(true);
+  });
+
+  it('keeps the screen of a tagged channel when turned off over a picture', () => {
+    radio.beginLoad(channel(true));
+    setSize(1280, 720);
+    radio.setAudioMode(true);
+
+    radio.setAudioMode(false);
+
+    expect(radio.isShown()).toBe(true);
+  });
+
+  it('shows the screen for the next channel at once when the mode is on', () => {
+    setSize(1280, 720);
+    radio.beginLoad(channel());
+    radio.setAudioMode(true);
+    radio.beginLoad(null);
+    expect(radio.isShown()).toBe(false);
+
+    radio.beginLoad(channel());
+
+    expect(radio.isShown()).toBe(true);
+    radio.mediaReady();
+    expect(radio.isShown()).toBe(true);
+  });
+
+  it('turned on during the grace period leaves no timer behind after stop', () => {
+    radio.beginLoad(channel());
+    radio.mediaReady();
+
+    radio.setAudioMode(true);
+    vi.advanceTimersByTime(GRACE);
+    radio.stop();
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('is off for a new instance and shows nothing without a load', () => {
+    radio.setAudioMode(true);
+    expect(radio.isShown()).toBe(false);
+
+    const fresh = new PlayerRadio({
+      getVideo: () => video,
+      getElement: () => element,
+      getSnapshot: () => ({ channel: channel(), nowPlaying: null, upcoming: null } as PlayerOsdSnapshot),
+    });
+    expect(fresh.audioModeOn()).toBe(false);
+    fresh.stop();
+  });
+});

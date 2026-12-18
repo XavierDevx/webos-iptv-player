@@ -23,7 +23,7 @@ export interface PlayerRadioOptions {
   getTitleRequest?: () => { url: string; headers: Record<string, string> } | null;
 }
 
-type RadioReason = 'flag' | 'media';
+type RadioReason = 'flag' | 'media' | 'mode';
 
 export function hasPicture(video: HTMLVideoElement): boolean {
   if (video.videoWidth > 0 || video.videoHeight > 0) return true;
@@ -36,6 +36,10 @@ export function hasPicture(video: HTMLVideoElement): boolean {
 // metadata has loaded and still reports no picture.
 export class PlayerRadio {
   private active = false;
+  // The loaded channel is tagged radio: its screen stays when a picture shows.
+  private tagged = false;
+  // Session-only: the viewer asked to listen without the picture.
+  private audioMode = false;
   private shown = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private repaintTimer: ReturnType<typeof setTimeout> | null = null;
@@ -56,6 +60,7 @@ export class PlayerRadio {
   beginLoad(channel: Channel | null): void {
     this.clearTimer();
     this.active = channel !== null;
+    this.tagged = channel?.radio === true;
     if (!channel) {
       this.hideScreen();
       return;
@@ -70,6 +75,20 @@ export class PlayerRadio {
         if (this.shown) this.startTitles();
       }, CONFIG.PLAYER.RADIO_GRACE_MS);
     } else if (channel.radio) this.showScreen('flag');
+    else if (this.audioMode) this.showScreen('mode');
+  }
+
+  audioModeOn(): boolean {
+    return this.audioMode;
+  }
+
+  setAudioMode(on: boolean): void {
+    this.audioMode = on;
+    if (!this.active) return;
+    if (on && !this.shown) {
+      this.clearTimer();
+      this.showScreen('mode');
+    } else if (!on) this.evaluate();
   }
 
   mediaReady(): void {
@@ -130,7 +149,7 @@ export class PlayerRadio {
     if (!video) return;
     if (hasPicture(video)) {
       this.clearTimer();
-      this.hideScreen();
+      if (!this.tagged && !this.audioMode) this.hideScreen();
       return;
     }
     if (this.shown || this.timer !== null) return;

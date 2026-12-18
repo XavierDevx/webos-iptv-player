@@ -252,6 +252,7 @@ export const ZH_CN_MESSAGES = {
   'player.aspectZoom': '缩放',
   'player.aspectRatioFailed': '无法应用此画面比例。',
   'player.videoQuality': '画质',
+  'player.audioOnly': '仅音频',
   'player.phoneRemote': '手机遥控器',
   'player.qualityAuto': '自动',
   'player.qualityHighest': '最高画质',

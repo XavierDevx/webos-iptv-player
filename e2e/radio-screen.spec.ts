@@ -117,14 +117,49 @@ test('an untagged stream with no picture shows it once the grace period passes',
   await expect(page.locator(`${RADIO} .radio-name`)).toHaveText('Bravo');
 });
 
-test('a stream that has a picture never shows it, even when tagged as radio', async ({ page }) => {
+test('an untagged stream that has a picture never shows it', async ({ page }) => {
+  await setup(page, { picture: true });
+
+  await page.locator(ROW).nth(1).click();
+  await expect(page.locator('#view-player')).toBeVisible();
+  await page.waitForTimeout(2500);
+
+  await expect(page.locator(RADIO)).toBeHidden();
+});
+
+test('a tagged radio keeps its screen when its stream has a picture', async ({ page }) => {
   await setup(page, { picture: true });
 
   await page.locator(ROW).first().click();
   await expect(page.locator('#view-player')).toBeVisible();
   await page.waitForTimeout(2500);
 
+  await expect(page.locator(RADIO)).toBeVisible();
+});
+
+test('Audio Only in the player menu covers a picture and a second press uncovers it', async ({ page }) => {
+  await setup(page, { picture: true });
+  await page.locator(ROW).nth(1).click();
+  await expect(page.locator('#view-player')).toBeVisible();
+  await page.waitForTimeout(500);
   await expect(page.locator(RADIO)).toBeHidden();
+
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#player-menu')).toBeVisible();
+  const audioOnly = page.locator('#player-menu [data-menu-action="__audio_only__"]');
+  for (let i = 0; i < 12 && !(await audioOnly.evaluate(row => row.classList.contains('focused'))); i++) {
+    await page.keyboard.press('ArrowDown');
+  }
+  await page.keyboard.press('Enter');
+
+  await expect(page.locator(RADIO)).toBeVisible();
+  await expect(audioOnly.locator('.menu-item-value')).toHaveText('On');
+  await expect(page.locator('#player-menu')).toBeVisible();
+
+  await page.keyboard.press('Enter');
+
+  await expect(page.locator(RADIO)).toBeHidden();
+  await expect(audioOnly.locator('.menu-item-value')).toHaveText('Off');
 });
 
 test('Back stops the stream and takes the radio screen with it', async ({ page }) => {

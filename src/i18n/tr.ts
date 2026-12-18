@@ -252,6 +252,7 @@ export const TR_MESSAGES = {
   'player.aspectZoom': 'Yakınlaştırma',
   'player.aspectRatioFailed': 'Bu en boy oranı uygulanamadı.',
   'player.videoQuality': 'Video Kalitesi',
+  'player.audioOnly': 'Yalnızca Ses',
   'player.phoneRemote': 'Telefondan kumanda',
   'player.qualityAuto': 'Otomatik',
   'player.qualityHighest': 'En yüksek',

@@ -2554,6 +2554,7 @@ export class Player {
       this.movieFileCandidate = false;
       this.movieFile = true;
       this.promotedTs = true;
+      this.radio.stop();
       // A pause taken while it still counted as live leaves no live lag.
       this.liveDvr.joinLive();
       this.stopDvrPauseTick();
@@ -2566,6 +2567,7 @@ export class Player {
       this.promotedTs = false;
       this.movieFile = false;
       this.movieFileCandidate = true;
+      this.radio.beginLoad(this.currentChannel);
       this.pendingResumeSecs = 0;
       this.liveSession += 1;
       log.info('ts channel turned live', 'event=playback.movie_file.ts outcome=live reason=reload');
@@ -3689,6 +3691,17 @@ export class Player {
 
   getAspectRatio(): AspectRatio {
     return this.aspect.get();
+  }
+
+  // null hides the menu row: only a live channel has a picture to cover.
+  getAudioOnly(): boolean | null {
+    if (!this.currentChannel || !this.playingLive() || this.movieFile) return null;
+    return this.radio.audioModeOn();
+  }
+
+  toggleAudioOnly(): void {
+    if (this.getAudioOnly() === null) return;
+    this.radio.setAudioMode(!this.radio.audioModeOn());
   }
 
   setAspectRatio(mode: AspectRatio): void {

@@ -616,7 +616,7 @@ test('the right-edge player menu opens and lists its color actions', async ({ pa
 
   const menu = page.locator('#player-menu');
   await expect(menu).toBeVisible();
-  await expect(menu.locator('.menu-item')).toHaveCount(5);
+  await expect(menu.locator('.menu-item')).toHaveCount(6);
   await expect(menu).toContainText('Program Guide');
   await expect(menu).toContainText('Settings');
 
@@ -1023,7 +1023,7 @@ test('keeps pseudo-localized player menu labels within the panel', async ({ page
 
   const menu = page.locator('#player-menu');
   await expect(menu).toBeVisible();
-  await expect(menu.locator('.menu-item')).toHaveCount(5);
+  await expect(menu.locator('.menu-item')).toHaveCount(6);
   await expect(menu.locator('.menu-item').first()).toContainText('[!!');
   const menuWidth = await settled(() => menu.evaluate(element => element.getBoundingClientRect().width));
   expect(menuWidth).toBeGreaterThan(340);
