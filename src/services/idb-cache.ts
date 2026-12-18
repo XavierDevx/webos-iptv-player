@@ -1960,6 +1960,48 @@ export async function setCachedStreamMime(routeKey: string, mime: string): Promi
   });
 }
 
+const AUDIO_FALLBACK_PREFIX = 'ua:';
+
+export async function setCachedAudioFallback(routeKey: string): Promise<void> {
+  if (!routeKey) return;
+  const timestamp = Date.now();
+  await putRaw(STREAM_MIME_STORE, {
+    key: AUDIO_FALLBACK_PREFIX + routeKey,
+    timestamp,
+    data: { updatedAt: timestamp },
+    expiresAt: timestamp + CONFIG.PLAYER.STREAM_MIME_CACHE_TTL,
+  });
+}
+
+export async function listCachedAudioFallbacks(): Promise<string[]> {
+  try {
+    await mutationChain;
+    const db = await openDb();
+    if (!db) return [];
+    const keys = await requestResult(
+      db.transaction(STREAM_MIME_STORE, 'readonly').objectStore(STREAM_MIME_STORE).getAllKeys(
+        IDBKeyRange.bound(AUDIO_FALLBACK_PREFIX, `${AUDIO_FALLBACK_PREFIX}\uffff`),
+      ),
+    );
+    const routes: string[] = [];
+    for (const key of keys) {
+      if (typeof key !== 'string') continue;
+      // readRaw drops expired and invalid records.
+      if (await readRaw(STREAM_MIME_STORE, key)) routes.push(key.slice(AUDIO_FALLBACK_PREFIX.length));
+    }
+    return routes;
+  } catch (err) {
+    log.warn(
+      'Audio fallback cache read failed',
+      'event=persistence.cache.read.failed',
+      'operation=read',
+      'category=catalog',
+      err,
+    );
+    return [];
+  }
+}
+
 export function clearCachedStreamMimes(): Promise<void> {
   return clearStore(STREAM_MIME_STORE);
 }

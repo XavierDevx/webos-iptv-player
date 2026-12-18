@@ -33,6 +33,8 @@ import {
   setCachedEpg,
   setCachedPlaylist,
   setCachedStreamMime,
+  setCachedAudioFallback,
+  listCachedAudioFallbacks,
   setCachedChannelHealth,
   setCachedSubtitle,
   STANDARD_QUOTA_SHARE,
@@ -390,6 +392,25 @@ describe('idb-cache', () => {
     expect(await getCachedStreamMime('http://host/live')).toBeNull();
     expect(await getCachedCatalog('x1|vod_categories')).not.toBeNull();
     expect((await getCacheUsage()).categories.catalog.entries).toBe(1);
+  });
+
+  it('lists audio fallback routes without MIME records and drops expired ones', async () => {
+    await setCachedStreamMime('http://host/live', 'audio/mpeg');
+    await setCachedAudioFallback('http://host/a');
+    await setCachedAudioFallback('http://host/b');
+    expect((await listCachedAudioFallbacks()).sort()).toEqual(['http://host/a', 'http://host/b']);
+    expect(await getCachedStreamMime('ua:http://host/a')).toBeNull();
+
+    const db = await openPersistenceDb();
+    const readTx = db!.transaction(STREAM_MIME_STORE, 'readonly');
+    const record = await requestResult(readTx.objectStore(STREAM_MIME_STORE).get('ua:http://host/a'));
+    const writeTx = db!.transaction(STREAM_MIME_STORE, 'readwrite');
+    writeTx.objectStore(STREAM_MIME_STORE).put({ ...record, expiresAt: Date.now() - 1 });
+    await transactionDone(writeTx);
+
+    expect(await listCachedAudioFallbacks()).toEqual(['http://host/b']);
+    await clearCachedStreamMimes();
+    expect(await listCachedAudioFallbacks()).toEqual([]);
   });
 
   it('clears catalog records without clearing stream MIME records', async () => {

@@ -432,6 +432,40 @@ Authorization, and URL credentials go only to the stream's own origin
 and never over https. The exact checks are in the
 [contract](lan-service.md#loopback-proxy).
 
+### Early-ending audio streams
+
+Some radio servers send a browser User-Agent a few seconds of audio (for
+example 32768 bytes) and close the connection, while a media player's
+User-Agent streams without limit. The element cannot change its
+User-Agent and Media service plays only HLS and DASH, so the proxy is the
+only path that can.
+
+A live, direct stream (not `.m3u8`, `.mpd`, `.ts`, or `.flv`) with no
+picture and no HTTP headers of its own that ends or errors with
+`0 < currentTime < 10 s`
+(`CONFIG.PLAYER.AUDIO_EARLY_END_MS`) reloads once through the proxy alone
+with `User-Agent: VLC/3.0.20 LibVLC/3.0.20`
+(`CONFIG.PLAYER.AUDIO_FALLBACK_USER_AGENT`), whatever the *HTTP headers*
+setting is (`PipelineLoadOptions.forceProxy`). The attempt is per route
+key, so every station on the same host and first path segment shares one
+answer.
+
+- **Worked:** playing past `CONFIG.PLAYER.LIVE_RECONNECT_STABLE_MS`
+  remembers the route in the stream-type cache; later loads, and the
+  radio screen's song-title request, start on the fallback.
+  `clearCachedStreamMimes()` forgets it.
+- **Failed:** a second early end on the route marks it failed for the
+  session and the usual reconnect and error follow; it never loops.
+- **Zapping away**, or starting a movie, during the attempt leaves the
+  route untried.
+- A forced load that cannot start, or that shows a picture (a video
+  channel on the same route), marks the route failed and reloads plainly.
+
+The diagnostic event is `playback.audio.ua_fallback` with
+`outcome=started|worked|failed`; it carries no URL, header, or channel
+name. `e2e/local-proxy.spec.ts` plays a server that cuts a browser
+User-Agent after 32768 bytes.
+
 ### Desktop preview
 
 Off the TV the service runs standalone with the proxy on a fixed port

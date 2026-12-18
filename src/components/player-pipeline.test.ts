@@ -427,6 +427,41 @@ describe('PlayerPipeline desktop Local proxy', () => {
     })));
   });
 
+  it('forces a User-Agent-only direct stream through the proxy even with HTTP headers Off', async () => {
+    installPreviewGlobals();
+    logLines();
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url === `${CONTROL}/open`) {
+        return new Response(JSON.stringify({ returnValue: true, url: PROXIED, token: TOKEN }));
+      }
+      if (url === `${CONTROL}/close`) return new Response('{}');
+      return contentTypeResponse('audio/mpeg');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const pipeline = new PlayerPipeline(callbacks({ headerPlayback: () => 'off' }));
+    pipeline.setVideoElement(videoElement());
+
+    pipeline.load('http://host/radio', null, { headers: { 'User-Agent': 'Agent 1' } });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(fetchMock.mock.calls.some(call => call[0] === `${CONTROL}/open`)).toBe(false);
+    pipeline.destroy();
+
+    const forced = new PlayerPipeline(callbacks({ headerPlayback: () => 'off' }));
+    forced.setVideoElement(videoElement());
+    forced.load('http://host/radio', null, {
+      headers: { 'User-Agent': 'Agent 1' },
+      forceProxy: true,
+    });
+
+    await vi.waitFor(() => expect(fetchMock.mock.calls.some(call => call[0] === `${CONTROL}/open`)).toBe(true));
+    const open = fetchMock.mock.calls.find(call => call[0] === `${CONTROL}/open`)!;
+    expect(JSON.parse(String(open[1]?.body))).toMatchObject({
+      url: 'http://host/radio',
+      headers: { 'User-Agent': 'Agent 1' },
+    });
+    forced.destroy();
+  });
+
   it('fails a Referer channel when the standalone service is unreachable, rather than play it without the header', async () => {
     installPreviewGlobals();
     const lines = logLines();

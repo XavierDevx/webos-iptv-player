@@ -248,6 +248,8 @@ export interface PipelineLoadOptions {
   reload?: boolean;
   /** The channel's account allows one connection at a time. */
   singleConnection?: boolean;
+  /** Plays through the Local proxy alone, whatever the HTTP headers setting is. */
+  forceProxy?: boolean;
 }
 
 interface PipelineTsLoad {
@@ -887,6 +889,19 @@ export class PlayerPipeline {
     opts: PipelineLoadOptions | undefined,
   ): HeaderChain | null {
     if (opts?.direct) return null;
+    if (opts?.forceProxy) {
+      return {
+        token, url, key: streamRouteKey(url), extras, opts,
+        steps: ['proxy'], step: 'proxy',
+        tried: ['proxy'],
+        startedAt: Date.now(),
+        won: false,
+        manifestOk: '',
+        manifestFailed: {},
+        manifestOnceLogged: false,
+        upstreamChecked: false,
+      };
+    }
     const headers = opts?.headers ?? {};
     const sendable = withoutHeaders(headers, tlsUnsafeHeaderNames(url, headers));
     // The element cannot send Referer, Cookie, or other headers; only the

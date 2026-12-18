@@ -119,3 +119,61 @@ test('plays a Referer-gated clear DASH stream through the standalone proxy on Sh
   ]));
   expect(refused).toBe(0);
 });
+
+test.describe('an audio stream the server cuts for a browser User-Agent', () => {
+  const MEDIA_AGENT = 'VLC/3.0.20 LibVLC/3.0.20';
+  // 128 kb/s, 44.1 kHz MPEG-1 Layer III frames of silence (417 bytes each).
+  const FRAME = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x00]), Buffer.alloc(413)]);
+  const CUT_AFTER = 32768;
+  const agents: Array<string | undefined> = [];
+  let radio: http.Server;
+  let radioBase = '';
+
+  test.beforeAll(async () => {
+    radio = http.createServer((req, res) => {
+      const agent = req.headers['user-agent'];
+      agents.push(agent);
+      res.writeHead(200, { 'content-type': 'audio/mpeg', 'icy-br': '128', 'access-control-allow-origin': '*' });
+      if (agent !== MEDIA_AGENT) {
+        const body = Buffer.alloc(CUT_AFTER);
+        for (let at = 0; at < CUT_AFTER; at += FRAME.length) FRAME.copy(body, at, 0, Math.min(FRAME.length, CUT_AFTER - at));
+        res.end(body);
+        return;
+      }
+      const timer = setInterval(() => {
+        res.write(Buffer.concat(new Array<Buffer>(16).fill(FRAME)));
+      }, 400);
+      res.on('close', () => clearInterval(timer));
+    });
+    await new Promise<void>(resolve => radio.listen(0, '127.0.0.1', resolve));
+    radioBase = `http://127.0.0.1:${String((radio.address() as AddressInfo).port)}`;
+  });
+
+  test.afterAll(async () => {
+    radio?.closeAllConnections();
+    await new Promise<void>(resolve => (radio ? radio.close(() => resolve()) : resolve()));
+  });
+
+  test.beforeEach(() => { agents.length = 0; });
+
+  test('plays after one automatic reload through the proxy with the media-player agent', async ({ page }) => {
+    await routePlaylist(page, [
+      '#EXTM3U',
+      '#EXTINF:-1 tvg-id="r1" group-title="Radio",Radio 1',
+      `${radioBase}/radio`,
+    ].join('\n'));
+    await seedPlaylist(page);
+    await page.goto('/');
+    await liveLoaded(page);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#view-player')).toBeVisible();
+
+    await expect.poll(() => agents.filter(a => a === MEDIA_AGENT).length, { timeout: 20_000 })
+      .toBeGreaterThan(0);
+    expect(agents[0]).not.toBe(MEDIA_AGENT);
+    await expect.poll(
+      () => page.evaluate(() => (document.querySelector('video') as HTMLVideoElement | null)?.currentTime ?? 0),
+      { timeout: 20_000 },
+    ).toBeGreaterThan(4);
+  });
+});

@@ -36,6 +36,8 @@ import { SeekPreview } from '../services/seek-preview';
 import { PlaylistService } from '../services/playlist-service';
 import { connectionLimit } from '../services/connection-limits';
 import { streamTitleRequest } from '../services/stream-title-service';
+import { AudioFallbackMemory } from '../services/audio-fallback';
+import { hasChannelHeaders, isEarlyAudioEnd, isFallbackStreamUrl } from '../utils/audio-fallback';
 import {
   ParentalControlService,
   liveParentalRequest,
@@ -47,7 +49,7 @@ import { XtreamArchiveService } from '../services/xtream-archive';
 import { StorageService } from '../services/storage-service';
 import type { AspectRatio } from '../services/aspect-ratio';
 import { PlayerAspect } from './player-aspect';
-import { PlayerRadio } from './player-radio';
+import { PlayerRadio, hasPicture } from './player-radio';
 import { CatchupSession } from './catchup-session';
 import { LiveAudio } from './live-audio';
 import { LiveDvrClock, liveStartTarget, oldestDvrTarget } from './live-dvr-clock';
@@ -66,7 +68,7 @@ import { CONFIG } from '../config';
 import { StallWatchdog, type StallProbe, type StallRecovery } from '../utils/stall-watchdog';
 import { StartupWatchdog, type StartupFailure, type StartupProbe } from '../utils/startup-watchdog';
 import { resolutionBadge, hdrLabel, frameRateLabel, pickVariant, codecName, audioSummary, subtitleSummary, type StreamVariant, type MediaInfo } from '../utils/stream-info';
-import { extFromUrl, diagnosticStreamUrl, isMovieFileUrl, streamUrlMime } from '../utils/url';
+import { extFromUrl, diagnosticStreamUrl, isMovieFileUrl, streamRouteKey, streamUrlMime } from '../utils/url';
 import { isWebOS } from '../utils/platform';
 import { VodReconnect, type VodOutage } from './vod-reconnect';
 import { reconnectDelayMs } from './reconnect-backoff';
@@ -268,6 +270,11 @@ export class Player {
     () => this.videoEl,
     () => aspectPreferenceKey(this.currentChannel, this.vod),
   );
+  private readonly audioFallback = new AudioFallbackMemory();
+  // The route whose fallback attempt is waiting for the stream to prove itself.
+  private audioFallbackTrying: string | null = null;
+  // The route the current load was forced onto the fallback for.
+  private audioFallbackForced: string | null = null;
   private readonly radio = new PlayerRadio({
     getVideo: () => this.videoEl,
     getElement: () => this.getRadioElement(),
@@ -277,7 +284,7 @@ export class Player {
       if (!channel || this.vod || this.catchupInfo || this.movieFile) return null;
       return streamTitleRequest(
         serviceRequestUrl(this.resolveStreamUrl(channel, null)),
-        withDefaultUserAgent(channelHttpHeaders(channel)),
+        withDefaultUserAgent(this.liveLoadOptions(channel, undefined, true).headers ?? {}),
         channel.playlistIds ?? [],
       );
     },
@@ -442,6 +449,7 @@ export class Player {
       pollMs: CONFIG.PLAYER.STARTUP_POLL_MS,
       timeoutMs: CONFIG.PLAYER.STARTUP_TIMEOUT,
     });
+    void this.audioFallback.hydrate();
   }
 
   init(videoEl: HTMLVideoElement): void {
@@ -613,6 +621,7 @@ export class Player {
           this.osd.render();
         }
       }
+      this.noteAudioFallbackWorked(el);
       this.reconcileLiveDvrPosition(el);
       this.reconcilePendingSeek(el);
       this.refreshProgress();
@@ -1269,7 +1278,7 @@ export class Player {
 
     this.videoEl.classList.add('active');
     this.onPlaybackStateChanged();
-    this.loadStream(url, channel.extras, { headers: channelHttpHeaders(channel) });
+    this.loadStream(url, channel.extras, this.liveLoadOptions(channel));
     this.showOSD();
     if (!this.livePreviewMode) show(this.container);
     const reconnectLimit = StorageService.getLiveReconnectAttempts();
@@ -1362,6 +1371,7 @@ export class Player {
   }
 
   private playVodResolved(v: VodPlayback, outage: VodOutage | null = null): void {
+    this.abandonAudioFallback();
     this.saveChannelResume();
     this.episodeSkip.clear();
     if (this.liveSessionActive) this.rememberLiveAudio();
@@ -1609,7 +1619,7 @@ export class Player {
     this.loadStream(
       this.resolveStreamUrl(this.currentChannel, this.catchupInfo),
       this.currentChannel.extras,
-      { headers: channelHttpHeaders(this.currentChannel), reload: true },
+      this.liveLoadOptions(this.currentChannel, { reload: true }),
     );
   }
 
@@ -1690,6 +1700,7 @@ export class Player {
   }
 
   stop(): void {
+    this.abandonAudioFallback();
     // Before the live-preview flag clears, which decides whether it may save.
     this.saveChannelResume();
     this.aspect.stop();
@@ -1991,6 +2002,10 @@ export class Player {
   // played: one fresh session resumes it where it was. Xtream VOD plays
   // direct, never through the proxy.
   private reopenProxy(): boolean {
+    // The fallback just failed: the usual reconnect follows, not another proxy session.
+    if (this.audioFallbackForced !== null && this.audioFallback.state(this.audioFallbackForced) === 'failed') {
+      return false;
+    }
     if (this.startupPending || !this.loadPlayed || this.proxyReopened || this.vod || !this.currentChannel
         || !this.pipeline.isProxied()) return false;
     this.proxyReopened = true;
@@ -2005,6 +2020,100 @@ export class Player {
     return true;
   }
 
+  // The options of a live load: the channel's headers, and for a route whose
+  // direct audio stream the server cuts off, the media-player User-Agent
+  // through the proxy alone.
+  private liveLoadOptions(
+    channel: Channel,
+    extra?: PipelineLoadOptions,
+    keepAttempt = false,
+  ): PipelineLoadOptions {
+    // A load the user chose, not a reload of the attempt, leaves it unanswered.
+    if (!extra?.reload && !keepAttempt) this.abandonAudioFallback();
+    const headers = channelHttpHeaders(channel);
+    const options: PipelineLoadOptions = { headers, ...extra };
+    const url = this.resolveStreamUrl(channel, null);
+    const route = streamRouteKey(url);
+    const state = this.audioFallback.state(route);
+    const forced = (state === 'trying' || state === 'worked') && !this.catchupInfo && !this.vod
+      && !this.movieFile && isFallbackStreamUrl(url) && !hasChannelHeaders(headers);
+    if (forced) {
+      options.headers = { ...headers, 'User-Agent': CONFIG.PLAYER.AUDIO_FALLBACK_USER_AGENT };
+      options.forceProxy = true;
+    }
+    if (!keepAttempt) this.audioFallbackForced = forced ? route : null;
+    return options;
+  }
+
+  private abandonAudioFallback(): void {
+    this.audioFallbackForced = null;
+    if (this.audioFallbackTrying === null) return;
+    this.audioFallback.abandon(this.audioFallbackTrying);
+    this.audioFallbackTrying = null;
+  }
+
+  // A direct audio stream the server cut off soon after it started: once per
+  // route, the same stream through the proxy with a media-player User-Agent.
+  private tryAudioFallback(): boolean {
+    const channel = this.currentChannel;
+    const el = this.videoEl;
+    if (!channel || !el || !this.playingLive()) return false;
+    const url = this.resolveStreamUrl(channel, null);
+    const early = isEarlyAudioEnd({
+      direct: isFallbackStreamUrl(url),
+      live: true,
+      noPicture: !hasPicture(el),
+      ownHeaders: hasChannelHeaders(channelHttpHeaders(channel)),
+      playedSecs: el.currentTime,
+    });
+    if (!early) return false;
+    const route = streamRouteKey(url);
+    const state = this.audioFallback.state(route);
+    if (state === 'trying' || state === 'worked') {
+      this.failAudioFallback(route);
+      return false;
+    }
+    if (!this.audioFallback.start(route)) return false;
+    this.audioFallbackTrying = route;
+    log.warn('Audio stream ended early; retrying through the proxy',
+      'event=playback.audio.ua_fallback', 'outcome=started', this.playbackLabel());
+    this.cancelLiveHistoryTimer();
+    this.reloadCurrentStream();
+    return true;
+  }
+
+  private failAudioFallback(route: string): void {
+    this.audioFallback.failed(route);
+    if (this.audioFallbackTrying === route) this.audioFallbackTrying = null;
+    log.warn('Audio fallback failed', 'event=playback.audio.ua_fallback',
+      'outcome=failed', this.playbackLabel());
+  }
+
+  // A forced load that cannot start, or that turns out to carry a picture,
+  // returns to the plain load; the route is not tried again this session.
+  private abandonForcedLoad(): boolean {
+    const route = this.audioFallbackForced;
+    if (route === null || !this.playingLive() || this.audioFallback.state(route) === 'failed') return false;
+    this.failAudioFallback(route);
+    this.reloadCurrentStream();
+    return true;
+  }
+
+  private noteAudioFallbackWorked(el: HTMLVideoElement): void {
+    if (el !== this.videoEl || !this.playingLive()) return;
+    if (this.audioFallbackForced !== null && hasPicture(el)) {
+      this.abandonForcedLoad();
+      return;
+    }
+    const route = this.audioFallbackTrying;
+    if (route === null || route !== this.audioFallbackForced
+        || el.currentTime * 1000 < CONFIG.PLAYER.LIVE_RECONNECT_STABLE_MS) return;
+    this.audioFallbackTrying = null;
+    this.audioFallback.worked(route);
+    log.info('Audio fallback plays', 'event=playback.audio.ua_fallback',
+      'outcome=worked', this.playbackLabel());
+  }
+
   private onError(reason?: 'unsupported'): void {
     if (!this.playbackActive || this.wasPlayingBeforeHide || this.liveFailure) return;
     if (this.hidden && !this.vod) {
@@ -2015,6 +2124,8 @@ export class Player {
     }
     if (this.errorAdvanceTimer !== null || this.vodRetry.pending) return;
     if (this.escalateStartup()) return;
+    if (this.tryAudioFallback()) return;
+    if (!this.loadPlayed && this.abandonForcedLoad()) return;
     if (this.reopenProxy()) return;
     if (this.liveSessionActive) {
       this.livePlaybackStatus = 'error';
@@ -2093,7 +2204,7 @@ export class Player {
       return;
     }
     if (this.errorAdvanceTimer !== null) return;
-    if (this.escalateStartup() || this.reopenProxy()) return;
+    if (this.escalateStartup() || this.tryAudioFallback() || this.reopenProxy()) return;
     log.warn('Live stream ended', 'event=playback.live.ended', this.playbackLabel());
     this.cancelLiveHistoryTimer();
     this.reconnectLive();

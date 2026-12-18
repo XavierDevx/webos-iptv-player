@@ -74,6 +74,10 @@ export const CONFIG = {
     RADIO_TITLE_MAX_CHARS: 120,
     // How often a shown radio screen checks again that the stream has no picture.
     RADIO_PICTURE_POLL_MS: 2000,
+    // A direct audio stream that ends sooner than this after it starts is retried through
+    // the proxy with the fallback User-Agent, which some radio servers need to keep streaming.
+    AUDIO_EARLY_END_MS: 10000,
+    AUDIO_FALLBACK_USER_AGENT: 'VLC/3.0.20 LibVLC/3.0.20',
     DEFAULT_PLAYER_OSD_TIMEOUT_MS: 5000,
     BUFFER_LENGTH: 30,
     MANIFEST_TIMEOUT: 5000,

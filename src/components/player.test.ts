@@ -2808,6 +2808,9 @@ describe('Player live playback', () => {
     video = document.createElement('video');
     container.appendChild(video);
     player.init(video);
+    // The brief play below would start the audio fallback; this test is about the backoff.
+    (player as unknown as { audioFallback: { failed(route: string): void } }).audioFallback
+      .failed('http://host/play');
     player.play(0);
     await flush();
 
@@ -6586,6 +6589,255 @@ describe('Player VOD mode', () => {
     player.handleAction('back');
     expect(StorageService.setResume).not.toHaveBeenCalled();
     expect(r.onBack).toHaveBeenCalled();
+  });
+});
+
+describe('audio User-Agent fallback', () => {
+  const RADIO = {
+    id: 'r1', name: 'Radio One', logo: '', group: '', url: 'http://host/radio', extras: null, playlistIds: [],
+  };
+  const NEIGHBOR = { ...RADIO, id: 'r2', name: 'Radio Two', url: 'http://host/radio/two' };
+  const ELSEWHERE = { ...RADIO, id: 'r3', name: 'Radio Three', url: 'http://other/stream' };
+  const AGENT = CONFIG.PLAYER.AUDIO_FALLBACK_USER_AGENT;
+
+  interface Internals {
+    videoEl: HTMLVideoElement;
+    pipeline: { load(url: string, extras: unknown, opts?: Record<string, unknown>): void };
+    audioFallback: { state(route: string): string; start(route: string): boolean; worked(route: string): void };
+    errorRetryPending: boolean;
+    radio: { options: { getTitleRequest(): { url: string; headers: Record<string, string> } | null } };
+  }
+
+  const internals = () => player as unknown as Internals;
+  const setTime = (el: HTMLVideoElement, secs: number) => {
+    Object.defineProperty(el, 'currentTime', { configurable: true, get: () => secs });
+  };
+  const events = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls
+    .map(args => args.join(' ')).filter(text => text.includes('event=playback.audio.ua_fallback'));
+
+  async function playing(channel: Record<string, unknown> = RADIO) {
+    playlistMock.getByIndex.mockReturnValue(channel);
+    vi.spyOn(player as unknown as { recreateVideoEl(): void }, 'recreateVideoEl').mockImplementation(() => {});
+    // A load starts the element over, as the fresh element of a reload does.
+    const load = vi.spyOn(internals().pipeline, 'load').mockImplementation(() => {
+      setTime(internals().videoEl, 0);
+    });
+    player.play(0);
+    await flush();
+    internals().videoEl.dispatchEvent(new Event('playing'));
+    return load;
+  }
+
+  it('reloads an audio stream that ended early through the proxy with the fallback agent', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const load = await playing();
+    setTime(internals().videoEl, 1.5);
+
+    internals().videoEl.dispatchEvent(new Event('ended'));
+
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(load.mock.calls[1][2]).toMatchObject({
+      forceProxy: true,
+      reload: true,
+      headers: { 'User-Agent': AGENT },
+    });
+    expect(internals().audioFallback.state('http://host/radio')).toBe('trying');
+    expect(events(warn)).toEqual([expect.stringContaining('outcome=started')]);
+    expect(events(warn).join(' ')).not.toContain('http://');
+  });
+
+  it('reloads after an error as it does after an end', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const load = await playing();
+    setTime(internals().videoEl, 1.5);
+
+    internals().videoEl.dispatchEvent(new Event('error'));
+
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(load.mock.calls[1][2]).toMatchObject({ forceProxy: true });
+  });
+
+  it('marks the route failed on a second early end and reconnects the usual way', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const load = await playing();
+    setTime(internals().videoEl, 1.5);
+    internals().videoEl.dispatchEvent(new Event('ended'));
+    await flush();
+    internals().videoEl.dispatchEvent(new Event('playing'));
+    setTime(internals().videoEl, 2);
+
+    internals().videoEl.dispatchEvent(new Event('ended'));
+
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(internals().audioFallback.state('http://host/radio')).toBe('failed');
+    expect(internals().errorRetryPending).toBe(true);
+    expect(events(warn)).toEqual([
+      expect.stringContaining('outcome=started'),
+      expect.stringContaining('outcome=failed'),
+    ]);
+    vi.advanceTimersByTime(CONFIG.PLAYER.STALL_POLL_MS * 10);
+    await flush();
+    const last = load.mock.calls[load.mock.calls.length - 1][2];
+    expect(last?.forceProxy).toBeUndefined();
+  });
+
+  it('remembers the route once the fallback plays past the stable time', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const info = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await playing();
+    setTime(internals().videoEl, 1.5);
+    internals().videoEl.dispatchEvent(new Event('ended'));
+    await flush();
+
+    setTime(internals().videoEl, CONFIG.PLAYER.LIVE_RECONNECT_STABLE_MS / 1000 + 0.5);
+    internals().videoEl.dispatchEvent(new Event('timeupdate'));
+
+    expect(internals().audioFallback.state('http://host/radio')).toBe('worked');
+    expect([...events(warn), ...events(info)].filter(text => text.includes('outcome=worked'))).toHaveLength(1);
+  });
+
+  it.each([
+    ['a channel with its own User-Agent', { ...RADIO, extras: { 'http-user-agent': 'Agent 1' } }, 1.5, false],
+    ['a manifest stream', { ...RADIO, url: 'http://host/radio/a.m3u8' }, 1.5, false],
+    ['a stream with a picture', RADIO, 1.5, true],
+    ['a stream that played past the limit', RADIO, 11, false],
+    ['a channel with a Referer', { ...RADIO, extras: { 'http-referrer': 'http://ref/' } }, 1.5, false],
+    ['a transport-stream URL', { ...RADIO, url: 'http://host/radio/a.ts' }, 1.5, false],
+  ])('never starts for %s', async (_case, channel, secs, picture) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const load = await playing(channel);
+    if (picture) Object.defineProperty(internals().videoEl, 'videoWidth', { configurable: true, get: () => 640 });
+    setTime(internals().videoEl, secs);
+
+    internals().videoEl.dispatchEvent(new Event('ended'));
+
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(events(warn)).toEqual([]);
+    expect(internals().audioFallback.state('http://host/radio')).toBe('none');
+  });
+
+  it('never starts for a catch-up', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    playlistMock.getByIndex.mockReturnValue({ ...RADIO, ...{ catchup: 'default', catchupSource: 'http://host/radio?s={utc}', catchupDays: 7 } });
+    vi.spyOn(player as unknown as { recreateVideoEl(): void }, 'recreateVideoEl').mockImplementation(() => {});
+    const load = vi.spyOn(internals().pipeline, 'load').mockImplementation(() => {});
+    player.play(0, CATCHUP);
+    await flush();
+    internals().videoEl.dispatchEvent(new Event('playing'));
+    setTime(internals().videoEl, 1.5);
+
+    internals().videoEl.dispatchEvent(new Event('ended'));
+
+    expect(events(warn)).toEqual([]);
+    expect(load.mock.calls.every(call => !call[2]?.forceProxy)).toBe(true);
+  });
+
+  it('starts the next load of a remembered route, and its neighbor, on the fallback', async () => {
+    const memory = internals().audioFallback;
+    memory.start('http://host/radio');
+    memory.worked('http://host/radio');
+
+    for (const channel of [RADIO, NEIGHBOR]) {
+      const load = await playing(channel);
+      expect(load.mock.calls[0][2]).toMatchObject({ forceProxy: true, headers: { 'User-Agent': AGENT } });
+      load.mockRestore();
+    }
+    const other = await playing(ELSEWHERE);
+    expect(other.mock.calls[0][2]?.forceProxy).toBeUndefined();
+  });
+
+  it('asks for the song title with the fallback agent on a remembered route', async () => {
+    await playing();
+    expect(internals().radio.options.getTitleRequest()?.headers['User-Agent']).not.toBe(AGENT);
+    const memory = internals().audioFallback;
+    memory.start('http://host/radio');
+    memory.worked('http://host/radio');
+
+    expect(internals().radio.options.getTitleRequest()?.headers['User-Agent']).toBe(AGENT);
+  });
+
+  it('does not remember a route because a movie played after the attempt was left behind', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await playing();
+    setTime(internals().videoEl, 1.5);
+    internals().videoEl.dispatchEvent(new Event('ended'));
+    expect(internals().audioFallback.state('http://host/radio')).toBe('trying');
+
+    player.playVod({
+      url: 'http://host/movie/u/p/10.mp4', title: 'Movie One', poster: '', accountId: 'x1', itemId: '10',
+      kind: 'vod', resumeSecs: 0, subtitles: [], onBack: vi.fn(),
+    });
+    await flush();
+    setTime(internals().videoEl, CONFIG.PLAYER.LIVE_RECONNECT_STABLE_MS / 1000 + 1);
+    internals().videoEl.dispatchEvent(new Event('timeupdate'));
+
+    expect(internals().audioFallback.state('http://host/radio')).not.toBe('worked');
+  });
+
+  it('judges the fallback before a proxy reopen when it ends early too', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const load = await playing();
+    setTime(internals().videoEl, 1.5);
+    internals().videoEl.dispatchEvent(new Event('ended'));
+    await flush();
+    internals().videoEl.dispatchEvent(new Event('playing'));
+    vi.spyOn(internals().pipeline as unknown as { isProxied(): boolean }, 'isProxied').mockReturnValue(true);
+    setTime(internals().videoEl, 2);
+
+    internals().videoEl.dispatchEvent(new Event('ended'));
+
+    expect(internals().audioFallback.state('http://host/radio')).toBe('failed');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up on the fallback and reloads plainly when the forced load cannot start', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const load = await playing();
+    setTime(internals().videoEl, 1.5);
+    internals().videoEl.dispatchEvent(new Event('ended'));
+    await flush();
+    expect(load).toHaveBeenCalledTimes(2);
+
+    internals().videoEl.dispatchEvent(new Event('error'));
+
+    expect(internals().audioFallback.state('http://host/radio')).toBe('failed');
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(load.mock.calls[2][2]?.forceProxy).toBeUndefined();
+  });
+
+  it('gives up on the fallback when a forced load shows a picture', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const load = await playing();
+    setTime(internals().videoEl, 1.5);
+    internals().videoEl.dispatchEvent(new Event('ended'));
+    await flush();
+    Object.defineProperty(internals().videoEl, 'videoWidth', { configurable: true, get: () => 640 });
+
+    internals().videoEl.dispatchEvent(new Event('timeupdate'));
+
+    expect(internals().audioFallback.state('http://host/radio')).toBe('failed');
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(load.mock.calls[2][2]?.forceProxy).toBeUndefined();
+    expect(events(warn).filter(text => text.includes('outcome=failed'))).toHaveLength(1);
+  });
+
+  it('leaves no state for the next channel when the user zaps during the attempt', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const load = await playing();
+    setTime(internals().videoEl, 1.5);
+    internals().videoEl.dispatchEvent(new Event('ended'));
+    expect(internals().audioFallback.state('http://host/radio')).toBe('trying');
+
+    playlistMock.getByIndex.mockReturnValue(NEIGHBOR);
+    player.play(0);
+    await flush();
+
+    const last = load.mock.calls[load.mock.calls.length - 1][2];
+    expect(last?.forceProxy).toBeUndefined();
+    expect(internals().audioFallback.state('http://host/radio')).toBe('none');
   });
 });
 
