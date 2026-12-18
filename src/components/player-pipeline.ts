@@ -288,7 +288,7 @@ export interface PlayerPipelineOptions {
 
 // Node's HTTP client sends no User-Agent of its own, and many origins refuse
 // a request without one, so the service sends the TV's unless the channel sets it.
-function withDefaultUserAgent(headers: Record<string, string>): Record<string, string> {
+export function withDefaultUserAgent(headers: Record<string, string>): Record<string, string> {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   if (!ua || Object.keys(headers).some(name => name.toLowerCase() === 'user-agent')) return headers;
   const out: Record<string, string> = {};
@@ -333,7 +333,7 @@ function hasUrlCredentials(url: string): boolean {
 }
 
 // The service's Node 0.12 url.parse sends a non-ASCII path as raw bytes.
-function serviceRequestUrl(url: string): string {
+export function serviceRequestUrl(url: string): string {
   try {
     return new URL(url).href;
   } catch {

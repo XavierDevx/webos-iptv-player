@@ -1,4 +1,4 @@
-/* Audio-only live streams: logo, name and the programme on now, drawn over
+/* Audio-only live streams: logo, name, the song and the programme on now, drawn over
    the video's own box. Placed by PlayerPresentation like the video itself. */
 #radio-screen {
   position: fixed;
@@ -55,6 +55,22 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 56px;
+  font-weight: 600;
+}
+
+.radio-song {
+  width: 960px;
+  max-width: 100%;
+  margin-top: 48px;
+}
+
+.radio-song-title {
+  margin-top: 12px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 40px;
   font-weight: 600;
 }
 
@@ -136,6 +152,7 @@
   font-size: 26px;
 }
 
+#radio-screen[data-preview] .radio-song,
 #radio-screen[data-preview] .radio-programme,
 #radio-screen[data-preview] .radio-next {
   display: none;

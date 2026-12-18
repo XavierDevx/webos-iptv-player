@@ -7,6 +7,8 @@ import { liveSource, programTitle, programView } from './program-translation';
 export interface RadioScreenOptions {
   now?: number;
   logoFailed?: boolean;
+  // The song the stream reports, already cleaned to plain text.
+  song?: string;
 }
 
 // The TV font draws whole scripts (Latin, Greek, Cyrillic, Korean) but not
@@ -32,6 +34,12 @@ export function radioScreenHtml(snapshot: PlayerOsdSnapshot, options: RadioScree
   return html`
     <div class="radio-logo" data-key="radio-logo">${logo}</div>
     <div class="radio-name" data-key="radio-name">${channel.name}</div>
+    ${options.song ? html`
+      <div class="radio-song" data-key="radio-song">
+        <div class="radio-now-label">${t('player.now')}</div>
+        <div class="radio-song-title">${options.song}</div>
+      </div>
+    ` : ''}
     ${current ? html`
       <div class="radio-programme" data-key="radio-programme">
         <div class="radio-now-label">${t(behind ? 'player.timeshift' : 'player.now')}</div>

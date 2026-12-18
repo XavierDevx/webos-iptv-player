@@ -29,7 +29,8 @@ that `tv.sh logs --service` and `tv.sh diag` read.
 
 - **Luna:** `start` / `stop` / `heartbeat` / `serviceEvents` for LAN
   changes; `getDevMode` / `fireReminderAlert` for reminders;
-  `fetchManifest` (app-only) for Luna header playback; `openProxy` /
+  `fetchManifest` (app-only) for Luna header playback; `fetchStreamTitle`
+  (app-only) for the radio screen's song title; `openProxy` /
   `touchProxy` / `closeProxy` (app-only) for Local proxy header playback;
   `setAspectRatio` (app-only) for the TV's per-app aspect ratio, which
   settingsservice denies the app but answers on an anonymous palmbus

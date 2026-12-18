@@ -35,6 +35,7 @@ import { scrubStep } from '../utils/seek-scrub';
 import { SeekPreview } from '../services/seek-preview';
 import { PlaylistService } from '../services/playlist-service';
 import { connectionLimit } from '../services/connection-limits';
+import { streamTitleRequest } from '../services/stream-title-service';
 import {
   ParentalControlService,
   liveParentalRequest,
@@ -76,7 +77,13 @@ import { ChannelHealthService } from '../services/channel-health';
 import { createLogger } from '../utils/logger';
 import { t } from '../i18n';
 import { showToast } from './toast';
-import { PlayerPipeline, type PipelineLoadOptions, type PipelineManifest } from './player-pipeline';
+import {
+  PlayerPipeline,
+  serviceRequestUrl,
+  withDefaultUserAgent,
+  type PipelineLoadOptions,
+  type PipelineManifest,
+} from './player-pipeline';
 import type { Rectangle } from './player-presentation';
 import {
   PlaybackRateController,
@@ -265,6 +272,15 @@ export class Player {
     getVideo: () => this.videoEl,
     getElement: () => this.getRadioElement(),
     getSnapshot: () => this.osdSnapshot(),
+    getTitleRequest: () => {
+      const channel = this.currentChannel;
+      if (!channel || this.vod || this.catchupInfo || this.movieFile) return null;
+      return streamTitleRequest(
+        serviceRequestUrl(this.resolveStreamUrl(channel, null)),
+        withDefaultUserAgent(channelHttpHeaders(channel)),
+        channel.playlistIds ?? [],
+      );
+    },
   });
   constructor(
     container: HTMLElement,

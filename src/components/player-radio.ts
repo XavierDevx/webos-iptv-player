@@ -1,6 +1,12 @@
 import { CONFIG } from '../config';
 import type { Channel, Programme } from '../types';
 import { hide, show } from '../utils/dom';
+import {
+  cleanSongTitle,
+  fetchStreamTitleViaService,
+  isDirectStreamUrl,
+  type StreamTitleResult,
+} from '../services/stream-title-service';
 import { createLogger } from '../utils/logger';
 import { morph } from '../utils/morph';
 import type { PlayerOsdSnapshot } from './player-osd';
@@ -13,6 +19,8 @@ export interface PlayerRadioOptions {
   getVideo: () => HTMLVideoElement | null;
   getElement: () => HTMLElement | null;
   getSnapshot: () => PlayerOsdSnapshot;
+  // The stream to ask for a song title; null when there is none to ask.
+  getTitleRequest?: () => { url: string; headers: Record<string, string> } | null;
 }
 
 type RadioReason = 'flag' | 'media';
@@ -35,6 +43,11 @@ export class PlayerRadio {
   private listening: HTMLElement | null = null;
   // A logo that failed to load stays replaced by the initial across repaints.
   private failedLogo: string | null = null;
+  private song = '';
+  private titleTimer: ReturnType<typeof setTimeout> | null = null;
+  private titleAbort: AbortController | null = null;
+  private titleFailures = 0;
+  private titleOutcome: string | null = null;
 
   constructor(private readonly options: PlayerRadioOptions) {
     ProgramTranslation.subscribe(() => this.refresh());
@@ -48,8 +61,15 @@ export class PlayerRadio {
       return;
     }
     // A zap keeps the screen up, now for the new channel, until a picture shows.
-    if (this.shown) this.refresh();
-    else if (channel.radio) this.showScreen('flag');
+    if (this.shown) {
+      this.stopTitles();
+      this.refresh();
+      // The new channel may turn out to have a picture: ask only once it holds the screen.
+      this.titleTimer = setTimeout(() => {
+        this.titleTimer = null;
+        if (this.shown) this.startTitles();
+      }, CONFIG.PLAYER.RADIO_GRACE_MS);
+    } else if (channel.radio) this.showScreen('flag');
   }
 
   mediaReady(): void {
@@ -85,7 +105,7 @@ export class PlayerRadio {
     const source = liveSource(snapshot.channel);
     const shown = [snapshot.nowPlaying, snapshot.upcoming].filter((p): p is Programme => !!p);
     ProgramTranslation.show(this, shown.map(text => ({ source, text })));
-    morph(element, radioScreenHtml(snapshot, { logoFailed: !!logo && logo === this.failedLogo }));
+    morph(element, radioScreenHtml(snapshot, { logoFailed: !!logo && logo === this.failedLogo, song: this.song }));
     this.scheduleRepaint(snapshot.nowPlaying);
   }
 
@@ -129,6 +149,74 @@ export class PlayerRadio {
     // A size that arrives with no event of its own still ends the screen.
     this.pollTimer = setInterval(() => this.evaluate(), CONFIG.PLAYER.RADIO_PICTURE_POLL_MS);
     log.info('Radio screen shown', 'event=player.radio.shown', `reason=${reason}`);
+    this.startTitles();
+  }
+
+  private startTitles(): void {
+    const request = this.options.getTitleRequest?.() ?? null;
+    if (!request || !isDirectStreamUrl(request.url)) return;
+    this.pollTitle(request);
+  }
+
+  private pollTitle(request: { url: string; headers: Record<string, string> }): void {
+    const controller = new AbortController();
+    this.titleAbort = controller;
+    const channelId = this.options.getSnapshot().channel?.id;
+    fetchStreamTitleViaService(request.url, request.headers, {
+      timeoutMs: CONFIG.PLAYER.MANIFEST_TIMEOUT,
+      graceMs: CONFIG.PLAYER.MANIFEST_TIMEOUT,
+      signal: controller.signal,
+    }).then(result => {
+      const snapshot = this.options.getSnapshot();
+      if (controller.signal.aborted || !this.shown || snapshot.channel?.id !== channelId) return;
+      this.titleReplied(result, snapshot.channel?.name ?? '', request);
+    });
+  }
+
+  private titleReplied(
+    result: StreamTitleResult,
+    channelName: string,
+    request: { url: string; headers: Record<string, string> },
+  ): void {
+    let outcome: string;
+    if (result.ok) {
+      this.titleFailures = 0;
+      const title = cleanSongTitle(result.title, channelName);
+      outcome = title ? 'ok' : 'none';
+      this.setSong(title);
+    } else {
+      this.titleFailures += 1;
+      outcome = `failed reason=${result.reason}`;
+    }
+    if (outcome !== this.titleOutcome) {
+      this.titleOutcome = outcome;
+      const [name, reason] = outcome.split(' ');
+      log.info('Radio title', 'event=player.radio.title', `outcome=${name}`, ...(reason ? [reason] : []));
+    }
+    if (this.titleFailures >= CONFIG.PLAYER.RADIO_TITLE_MAX_FAILURES) {
+      this.setSong('');
+      return;
+    }
+    this.titleTimer = setTimeout(() => {
+      this.titleTimer = null;
+      this.pollTitle(request);
+    }, CONFIG.PLAYER.RADIO_TITLE_POLL_MS);
+  }
+
+  private setSong(song: string): void {
+    if (song === this.song) return;
+    this.song = song;
+    this.refresh();
+  }
+
+  private stopTitles(): void {
+    if (this.titleTimer !== null) clearTimeout(this.titleTimer);
+    this.titleTimer = null;
+    this.titleAbort?.abort();
+    this.titleAbort = null;
+    this.titleFailures = 0;
+    this.titleOutcome = null;
+    this.song = '';
   }
 
   private hideScreen(): void {
@@ -138,6 +226,7 @@ export class PlayerRadio {
     if (this.pollTimer !== null) clearInterval(this.pollTimer);
     this.repaintTimer = null;
     this.pollTimer = null;
+    this.stopTitles();
     ProgramTranslation.release(this);
     hide(this.options.getElement());
   }

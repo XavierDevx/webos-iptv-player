@@ -111,4 +111,29 @@ describe('radioScreenHtml', () => {
 
     expect(root.querySelector('.radio-name')).toBeNull();
   });
+
+  it('shows the song above the programme, labeled like the programme', () => {
+    render(snapshot({ nowPlaying: programme('Program 1', 12, 14) }), { song: 'Artist 1 - Track 1' });
+
+    const song = root.querySelector('.radio-song');
+    expect(song?.getAttribute('data-key')).toBe('radio-song');
+    expect(song?.querySelector('.radio-now-label')?.textContent).toBe('NOW');
+    expect(song?.querySelector('.radio-song-title')?.textContent).toBe('Artist 1 - Track 1');
+    expect(root.querySelector('.radio-song')!.compareDocumentPosition(root.querySelector('.radio-programme')!)
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('omits the song block without a song', () => {
+    render(snapshot(), { song: '' });
+    expect(root.querySelector('.radio-song')).toBeNull();
+    render(snapshot());
+    expect(root.querySelector('.radio-song')).toBeNull();
+  });
+
+  it('renders a song that looks like markup as text', () => {
+    render(snapshot(), { song: '<img src=x onerror=alert(1)>' });
+
+    expect(root.querySelector('.radio-song-title')?.textContent).toBe('<img src=x onerror=alert(1)>');
+    expect(root.querySelector('img[src="x"]')).toBeNull();
+  });
 });

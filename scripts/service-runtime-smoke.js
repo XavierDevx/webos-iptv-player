@@ -221,6 +221,8 @@ startServer(0, dataDir).then(function (bound) {
 }).then(function () {
   return manifestFetchSmoke();
 }).then(function () {
+  return streamTitleSmoke();
+}).then(function () {
   return proxySmoke();
 }).then(function () {
   aspectSmoke();
@@ -433,6 +435,90 @@ function manifestFetchSmoke() {
       return call('com.example.app', { url: 'file:///a' });
     }).then(function (rejected) {
       if (rejected.errorCode !== 'bad_url') throw new Error('fetchManifest accepted a file URL');
+    });
+  }).then(function () {
+    origin.close();
+  }, function (error) {
+    origin.close();
+    throw error;
+  });
+}
+
+// fetchStreamTitle through its Luna registration against a loopback ICY
+// origin: the caller check, a title split across two writes, and a stream
+// with no icy-metaint, on the real Node.js 0.12 Buffer and stream APIs.
+function streamTitleSmoke() {
+  var registerManifestFetchService =
+    require(path.join(buildDir, 'fetch', 'service')).registerManifestFetchService;
+  var handler = null;
+  registerManifestFetchService({
+    register: function (name, h) { if (name === 'fetchStreamTitle') handler = h; },
+  }, 'com.example.app');
+  if (!handler) throw new Error('fetchStreamTitle was not registered');
+  var text = "StreamTitle='Artist 1 - Track 1';";
+  var block = new Buffer(1 + 48);
+  block.fill(0);
+  block[0] = 3;
+  block.write(text, 1);
+  var audio = new Buffer(16);
+  audio.fill(0);
+  var origin = http.createServer(function (req, res) {
+    if (req.url === '/none') {
+      res.writeHead(200);
+      res.end(audio);
+      return;
+    }
+    if (req.headers['icy-metadata'] !== '1') {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'icy-metaint': '16' });
+    res.write(Buffer.concat([audio, block.slice(0, 10)]));
+    setTimeout(function () { res.end(block.slice(10)); }, 20);
+  });
+  function call(sender, payload) {
+    return new Promise(function (resolve) {
+      handler({ sender: sender, payload: payload, respond: resolve });
+    });
+  }
+  return new Promise(function (resolve) {
+    origin.listen(0, '127.0.0.1', resolve);
+  }).then(function () {
+    var base = 'http://127.0.0.1:' + origin.address().port;
+    return call('com.example.other', { url: base + '/a' }).then(function (denied) {
+      if (denied.returnValue !== false || denied.errorCode !== 'denied') {
+        throw new Error('fetchStreamTitle answered another caller');
+      }
+      return call('com.example.app', { url: base + '/a', timeoutMs: 5000 });
+    }).then(function (result) {
+      if (result.returnValue !== true || result.title !== 'Artist 1 - Track 1') {
+        throw new Error('fetchStreamTitle failed: ' + JSON.stringify(result));
+      }
+      return call('com.example.app', { url: base + '/none', timeoutMs: 5000 });
+    }).then(function (result) {
+      if (result.returnValue !== false || result.errorCode !== 'no_icy') {
+        throw new Error('fetchStreamTitle accepted a stream without icy-metaint');
+      }
+      // Shoutcast v1 answers "ICY 200 OK", which the HTTP parser of every Node.js rejects.
+      var shoutcast = require('net').createServer(function (socket) {
+        socket.once('data', function () {
+          socket.write('ICY 200 OK\r\nicy-metaint:16\r\n\r\n');
+          socket.write(Buffer.concat([audio, block]));
+        });
+      });
+      return new Promise(function (resolve) {
+        shoutcast.listen(0, '127.0.0.1', resolve);
+      }).then(function () {
+        return call('com.example.app', {
+          url: 'http://127.0.0.1:' + shoutcast.address().port + '/', timeoutMs: 5000,
+        });
+      }).then(function (reply) {
+        shoutcast.close();
+        if (reply.returnValue !== true || reply.title !== 'Artist 1 - Track 1') {
+          throw new Error('fetchStreamTitle failed on an ICY 200 OK stream: ' + JSON.stringify(reply));
+        }
+      });
     });
   }).then(function () {
     origin.close();

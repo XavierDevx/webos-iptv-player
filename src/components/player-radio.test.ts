@@ -4,8 +4,15 @@ import { CONFIG } from '../config';
 import type { Channel, Programme } from '../types';
 import { hasPicture, PlayerRadio } from './player-radio';
 import type { PlayerOsdSnapshot } from './player-osd';
+import * as titles from '../services/stream-title-service';
+
+vi.mock('../services/stream-title-service', async importOriginal => ({
+  ...(await importOriginal<typeof import('../services/stream-title-service')>()),
+  fetchStreamTitleViaService: vi.fn(),
+}));
 
 const GRACE = CONFIG.PLAYER.RADIO_GRACE_MS;
+const POLL = CONFIG.PLAYER.RADIO_TITLE_POLL_MS;
 
 function channel(radio = false): Channel {
   return {
@@ -296,3 +303,201 @@ describe('PlayerRadio guide', () => {
     expect(element.querySelector('.radio-programme-title')?.textContent).toBe('Program 1');
   });
 });
+
+describe('PlayerRadio song title', () => {
+  type Reply = Awaited<ReturnType<typeof titles.fetchStreamTitleViaService>>;
+  const fetchTitle = vi.mocked(titles.fetchStreamTitleViaService);
+  let request: { url: string; headers: Record<string, string> } | null;
+  let current: Channel;
+  let replies: Array<(reply: Reply) => void>;
+
+  function other(id: string, name: string): Channel {
+    return { ...channel(true), id, name };
+  }
+
+  function titled(): PlayerRadio {
+    return new PlayerRadio({
+      getVideo: () => video,
+      getElement: () => element,
+      getSnapshot: () => ({ channel: current, nowPlaying: null, upcoming: null, ...state } as PlayerOsdSnapshot),
+      getTitleRequest: () => request,
+    });
+  }
+
+  function song(): string | undefined {
+    return element.querySelector('.radio-song-title')?.textContent ?? undefined;
+  }
+
+  async function settle(): Promise<void> {
+    await vi.advanceTimersByTimeAsync(0);
+  }
+
+  beforeEach(() => {
+    radio.stop();
+    request = { url: 'http://host/a.mp3', headers: { Referer: 'http://host/r' } };
+    current = channel(true);
+    replies = [];
+    fetchTitle.mockReset();
+    fetchTitle.mockImplementation(() => new Promise<Reply>(resolve => { replies.push(resolve); }));
+    radio = titled();
+  });
+
+  it('polls at once and every interval for a shown direct radio, and shows the title', async () => {
+    radio.beginLoad(current);
+    expect(fetchTitle).toHaveBeenCalledTimes(1);
+    expect(fetchTitle.mock.calls[0][0]).toBe('http://host/a.mp3');
+    expect(fetchTitle.mock.calls[0][1]).toEqual({ Referer: 'http://host/r' });
+
+    replies[0]({ ok: true, title: 'Artist 1 - Track 1' });
+    await settle();
+    expect(song()).toBe('Artist 1 - Track 1');
+
+    await vi.advanceTimersByTimeAsync(POLL);
+    expect(fetchTitle).toHaveBeenCalledTimes(2);
+    replies[1]({ ok: true, title: 'Artist 2 - Track 2' });
+    await settle();
+    expect(song()).toBe('Artist 2 - Track 2');
+  });
+
+  it('never polls a manifest stream or when there is nothing to ask', async () => {
+    request = { url: 'http://host/a.m3u8', headers: {} };
+    radio.beginLoad(current);
+    request = null;
+    radio.stop();
+    radio.beginLoad(current);
+    await vi.advanceTimersByTimeAsync(POLL * 3);
+
+    expect(fetchTitle).not.toHaveBeenCalled();
+    expect(song()).toBeUndefined();
+  });
+
+  it('discards a reply that arrives after a zap or after the screen stops', async () => {
+    radio.beginLoad(current);
+    current = other('ch2', 'Bravo');
+    request = { url: 'http://host/b.mp3', headers: {} };
+    radio.beginLoad(current);
+    await vi.advanceTimersByTimeAsync(GRACE);
+    expect(fetchTitle).toHaveBeenCalledTimes(2);
+
+    replies[0]({ ok: true, title: 'Old Station Song' });
+    await settle();
+    expect(song()).toBeUndefined();
+
+    replies[1]({ ok: true, title: 'New Station Song' });
+    await settle();
+    expect(song()).toBe('New Station Song');
+
+    radio.stop();
+    await settle();
+    expect(radio.isShown()).toBe(false);
+    expect(element.classList.contains('hidden')).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('waits out the grace period after a zap before asking, so a TV channel never gets a poll', async () => {
+    radio.beginLoad(current);
+    replies[0]({ ok: true, title: 'Artist 1 - Track 1' });
+    await settle();
+    expect(fetchTitle).toHaveBeenCalledTimes(1);
+
+    current = other('ch2', 'Bravo');
+    radio.beginLoad(current);
+    await vi.advanceTimersByTimeAsync(GRACE - 1);
+    expect(fetchTitle).toHaveBeenCalledTimes(1);
+
+    setSize(1280, 720);
+    radio.resized();
+    await vi.advanceTimersByTimeAsync(GRACE * 4);
+
+    expect(fetchTitle).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the new station once the grace period passes with no picture', async () => {
+    radio.beginLoad(current);
+    current = other('ch2', 'Bravo');
+    radio.beginLoad(current);
+    await vi.advanceTimersByTimeAsync(GRACE);
+
+    expect(fetchTitle).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the previous station title as soon as a zap starts', async () => {
+    radio.beginLoad(current);
+    replies[0]({ ok: true, title: 'Old Station Song' });
+    await settle();
+
+    current = other('ch2', 'Bravo');
+    radio.beginLoad(current);
+
+    expect(song()).toBeUndefined();
+  });
+
+  it('stops after consecutive failures, and a success resets the count', async () => {
+    const max = CONFIG.PLAYER.RADIO_TITLE_MAX_FAILURES;
+    radio.beginLoad(current);
+    for (let i = 0; i < max - 1; i++) {
+      replies[i]({ ok: false, reason: 'no_icy' });
+      await vi.advanceTimersByTimeAsync(POLL);
+    }
+    replies[max - 1]({ ok: true, title: 'Artist 1 - Track 1' });
+    await vi.advanceTimersByTimeAsync(POLL);
+    expect(fetchTitle).toHaveBeenCalledTimes(max + 1);
+
+    for (let i = 0; i < max; i++) {
+      replies[max + i]({ ok: false, reason: 'timeout' });
+      await vi.advanceTimersByTimeAsync(POLL);
+    }
+    const calls = fetchTitle.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(POLL * 5);
+
+    expect(fetchTitle).toHaveBeenCalledTimes(calls);
+    expect(song()).toBeUndefined();
+  });
+
+  it('removes the song when a later title is empty', async () => {
+    radio.beginLoad(current);
+    replies[0]({ ok: true, title: 'Artist 1 - Track 1' });
+    await settle();
+    expect(song()).toBe('Artist 1 - Track 1');
+
+    await vi.advanceTimersByTimeAsync(POLL);
+    replies[1]({ ok: true, title: current.name });
+    await settle();
+
+    expect(element.querySelector('.radio-song')).toBeNull();
+  });
+
+  it('stops polling once a picture hides the screen, and leaves no timer behind', async () => {
+    radio.beginLoad(current);
+    replies[0]({ ok: true, title: 'Artist 1 - Track 1' });
+    await settle();
+
+    setSize(1280, 720);
+    radio.resized();
+    await vi.advanceTimersByTimeAsync(POLL * 3);
+
+    expect(fetchTitle).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('logs the outcome on the first poll and when it changes, never the title', async () => {
+    const logs = vi.spyOn(console, 'log');
+    radio.beginLoad(current);
+    replies[0]({ ok: true, title: 'Artist 1 - Track 1' });
+    await vi.advanceTimersByTimeAsync(POLL);
+    replies[1]({ ok: true, title: 'Artist 2 - Track 2' });
+    await vi.advanceTimersByTimeAsync(POLL);
+    replies[2]({ ok: true, title: '' });
+    await vi.advanceTimersByTimeAsync(POLL);
+    replies[3]({ ok: false, reason: 'no_icy' });
+    await settle();
+
+    const text = logged(logs);
+    const lines = text.split('\n').filter(line => line.includes('event=player.radio.title'));
+    expect(lines.map(line => /outcome=(\w+)/.exec(line)?.[1])).toEqual(['ok', 'none', 'failed']);
+    expect(lines[2]).toContain('reason=no_icy');
+    expect(text).not.toContain('Artist');
+    expect(text).not.toContain('http://host/a.mp3');
+  });
+});
+

@@ -271,7 +271,7 @@ describe('fetchManifest Luna method', () => {
 
   function call(msg: Partial<LunaMsg>): Promise<Record<string, unknown>> {
     let handler: ((msg: LunaMsg) => void) | null = null;
-    registerManifestFetchService({ register: (_name, h) => { handler = h; } }, APP);
+    registerManifestFetchService({ register: (name, h) => { if (name === 'fetchManifest') handler = h; } }, APP);
     return new Promise((resolve) => {
       handler!({ ...msg, respond: r => resolve(r as Record<string, unknown>) } as LunaMsg);
     });

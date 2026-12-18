@@ -67,6 +67,11 @@ export const CONFIG = {
     // How long an untagged stream may report no picture before it counts as radio.
     RADIO_GRACE_MS: 1500,
     RADIO_REFRESH_MS: 30000,
+    // The song-title poll of a shown direct radio, and how many failed polls in a
+    // row stop it for that channel; titles are cut to RADIO_TITLE_MAX_CHARS.
+    RADIO_TITLE_POLL_MS: 20000,
+    RADIO_TITLE_MAX_FAILURES: 3,
+    RADIO_TITLE_MAX_CHARS: 120,
     // How often a shown radio screen checks again that the stream has no picture.
     RADIO_PICTURE_POLL_MS: 2000,
     DEFAULT_PLAYER_OSD_TIMEOUT_MS: 5000,

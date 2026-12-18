@@ -42,6 +42,7 @@ Luna (called by the app's LAN/reminder/manifest clients and by Activity Manager)
 | `getDevMode` | no | Report whether Developer Mode is available for interactive reminder alerts. |
 | `fireReminderAlert` | no | Raise the Developer Mode reminder alert requested by Activity Manager. |
 | `fetchManifest` | no | GET a stream's master playlist or MPD with the channel's HTTP headers; app-only. |
+| `fetchStreamTitle` | no | Read a direct radio's current song from its ICY metadata; app-only. |
 | `openProxy` | no | Open a loopback proxy session that sends a stream's HTTP headers; app-only. |
 | `touchProxy` | no | Keep a loopback proxy session alive and report its last upstream status; app-only. |
 | `closeProxy` | no | End a loopback proxy session; app-only. |
@@ -72,6 +73,27 @@ HTTP (called by phones, and by the app for reconcile):
 | `/companion/requests` | GET | Loopback-only queued phone commands, handed to the TV app once. |
 | `/companion/requests/:id` | GET | Loopback-only check that a phone still waits on a command, so the app drops one it gave up on. |
 | `/companion/requests/:id` | POST | Loopback-only reply that answers the waiting phone. |
+
+## Stream title
+
+`fetchStreamTitle` reads the song a direct radio is playing for the radio
+screen (`src/services/stream-title-service.ts`,
+`bundled-service/src/fetch/stream-title.ts`). The page cannot read ICY
+metadata itself, so the service opens the stream with `Icy-MetaData: 1`
+and the channel's headers (same caller check, redirects, and header rules as
+`fetchManifest`), skips `icy-metaint` audio bytes, reads the length byte and
+the block, and answers with the first non-empty `StreamTitle`. It stops at
+the first title, after two empty blocks, or at about 40 KB, and a stream
+with no usable `icy-metaint` fails as `no_icy`. A Shoutcast v1 stream
+answers `ICY 200 OK`, which Node's HTTP parser rejects, so the service reads
+it over a plain socket (http only). The app asks about every
+20 s while a direct radio's screen shows. Titles are UTF-8, or Latin-1 when
+the bytes are not UTF-8, and never appear in the service log.
+
+Request: `{"url": "http://host/a", "headers": {}, "timeoutMs": 5000}`.
+Reply: `{"returnValue": true, "title": "Artist 1 - Track 1"}` (the title may
+be empty) or a failure with `errorCode` `bad_url`, `denied`, `timeout`,
+`network`, `too_many_redirects`, `no_icy`, or `http_NNN`.
 
 ## Manifest fetch
 

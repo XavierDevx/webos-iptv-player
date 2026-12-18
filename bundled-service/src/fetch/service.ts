@@ -1,16 +1,18 @@
 /**
  * Manifest fetch feature — webOS service integration. Registers
- * fetchManifest, which only the app itself may call; the fetch lives in
- * manifest-fetch.ts.
+ * fetchManifest and fetchStreamTitle, which only the app itself may call;
+ * the fetches live in manifest-fetch.ts and stream-title.ts.
  */
 
 import { fetchManifest, type ManifestFetchRequest } from './manifest-fetch';
+import { fetchStreamTitle, type StreamTitleRequest } from './stream-title';
 import { appMethod, type AppMsg, type LunaRegistry } from '../luna-reply';
 import { createLogger } from '../logger';
 
 const log = createLogger('fetch');
 
 export type LunaMsg = AppMsg<ManifestFetchRequest>;
+type StreamTitleMsg = AppMsg<StreamTitleRequest>;
 
 export function registerManifestFetchService(service: LunaRegistry<LunaMsg>, appId: string): void {
   appMethod(service, appId, 'fetchManifest', log, (payload, respond) => {
@@ -18,6 +20,14 @@ export function registerManifestFetchService(service: LunaRegistry<LunaMsg>, app
       // No URL, header, or body in the log.
       if (result.returnValue) log.info('fetchManifest outcome=ok status=' + String(result.status));
       else log.info('fetchManifest outcome=failed reason=' + result.errorCode);
+      respond(result);
+    });
+  });
+  appMethod(service as LunaRegistry<StreamTitleMsg>, appId, 'fetchStreamTitle', log, (payload, respond) => {
+    fetchStreamTitle(payload, (result) => {
+      // No URL, header, or title in the log.
+      if (result.returnValue) log.info('fetchStreamTitle outcome=ok');
+      else log.info('fetchStreamTitle outcome=failed reason=' + result.errorCode);
       respond(result);
     });
   });
