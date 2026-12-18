@@ -6,6 +6,7 @@ import {
   MANIFEST_FETCH_HARD_MAX_BYTES,
   fetchManifest,
   sanitizeHeaders,
+  type FetchOptions,
   type ManifestFetchRequest,
   type ManifestFetchResult,
 } from './manifest-fetch';
@@ -31,8 +32,11 @@ function listen(handler: http.RequestListener): Promise<http.Server> {
   });
 }
 
-function fetchResult(request: ManifestFetchRequest): Promise<ManifestFetchResult> {
-  return new Promise(resolve => fetchManifest(request, resolve));
+function fetchResult(
+  request: ManifestFetchRequest,
+  options: FetchOptions = { allowLoopback: true },
+): Promise<ManifestFetchResult> {
+  return new Promise(resolve => fetchManifest(request, resolve, options));
 }
 
 beforeAll(async () => {
@@ -251,10 +255,19 @@ describe('fetchManifest', () => {
       fetchManifest({ url: `${base}/hang.m3u8`, timeoutMs: 100 }, (result) => {
         done(result);
         setTimeout(resolve, 100);
-      });
+      }, { allowLoopback: true });
     });
     expect(done).toHaveBeenCalledTimes(1);
     expect(done.mock.calls[0][0]).toMatchObject({ returnValue: false, errorCode: 'timeout' });
+  });
+
+  it('refuses a loopback address or a name that resolves to one, without connecting', async () => {
+    seen.length = 0;
+    const port = new nodeUrl.URL(base).port;
+    for (const url of [`${base}/a.m3u8`, `http://localhost:${port}/a.m3u8`, `http://[::1]:${port}/a.m3u8`]) {
+      expect(await fetchResult({ url }, {})).toMatchObject({ returnValue: false, errorCode: 'loopback' });
+    }
+    expect(seen.length).toBe(0);
   });
 
   it('reports a refused connection as a network failure', async () => {
@@ -271,7 +284,8 @@ describe('fetchManifest Luna method', () => {
 
   function call(msg: Partial<LunaMsg>): Promise<Record<string, unknown>> {
     let handler: ((msg: LunaMsg) => void) | null = null;
-    registerManifestFetchService({ register: (name, h) => { if (name === 'fetchManifest') handler = h; } }, APP);
+    registerManifestFetchService({ register: (name, h) => { if (name === 'fetchManifest') handler = h; } }, APP,
+      { allowLoopback: true });
     return new Promise((resolve) => {
       handler!({ ...msg, respond: r => resolve(r as Record<string, unknown>) } as LunaMsg);
     });

@@ -9,7 +9,19 @@ import * as http from 'http';
 import * as nodeUrl from 'url';
 import * as zlib from 'zlib';
 import { lunaFailure } from '../luna-reply';
-import { httpUrl, isRedirect, nextHop, requestHeaders, transport, upstreamOptions } from '../upstream';
+import {
+  httpUrl,
+  isLoopbackUrl,
+  isRedirect,
+  nextHop,
+  refuseLoopbackLookup,
+  requestHeaders,
+  transport,
+  upstreamOptions,
+  type FetchOptions,
+} from '../upstream';
+
+export type { FetchOptions };
 
 export const MANIFEST_FETCH_HARD_MAX_BYTES = 1024 * 1024;
 export const MANIFEST_FETCH_DEFAULT_TIMEOUT_MS = 5000;
@@ -47,7 +59,7 @@ export interface ManifestFetchSuccess {
   text: string;
 }
 
-/** errorCode: bad_url, denied, timeout, too_large, too_many_redirects, network, decode, or http_NNN. */
+/** errorCode: bad_url, denied, loopback, timeout, too_large, too_many_redirects, network, decode, or http_NNN. */
 export interface ManifestFetchFailure {
   returnValue: false;
   errorCode: string;
@@ -97,7 +109,11 @@ function reportedHref(url: nodeUrl.Url): string {
  * MAX_REDIRECTS times, and the timeout covers the whole chain.
  * `done` runs exactly once.
  */
-export function fetchManifest(input: ManifestFetchRequest, done: (result: ManifestFetchResult) => void): void {
+export function fetchManifest(
+  input: ManifestFetchRequest,
+  done: (result: ManifestFetchResult) => void,
+  fetchOptions: FetchOptions = {},
+): void {
   const first = httpUrl(input.url);
   if (!first) {
     done(manifestFetchFailure('bad_url', 'Only http and https URLs are allowed'));
@@ -124,6 +140,13 @@ export function fetchManifest(input: ManifestFetchRequest, done: (result: Manife
   }, timeoutMs);
 
   const hop = (url: nodeUrl.Url, redirects: number, carried: Record<string, string>, auth: string): void => {
+    const refuse = (): void => {
+      finish(manifestFetchFailure('loopback', 'The address is this device'));
+    };
+    if (!fetchOptions.allowLoopback && isLoopbackUrl(url)) {
+      refuse();
+      return;
+    }
     const options = upstreamOptions(url, 'GET', requestHeaders(url.protocol || '', carried), auth, false);
     let req: http.ClientRequest;
     try {
@@ -133,6 +156,7 @@ export function fetchManifest(input: ManifestFetchRequest, done: (result: Manife
       return;
     }
     active = req;
+    if (!fetchOptions.allowLoopback) refuseLoopbackLookup(req, refuse);
     req.on('error', (e: Error) => {
       if (active === req) finish(manifestFetchFailure('network', e.message));
     });

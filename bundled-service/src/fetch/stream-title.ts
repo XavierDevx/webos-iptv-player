@@ -9,7 +9,19 @@ import * as http from 'http';
 import * as net from 'net';
 import * as nodeUrl from 'url';
 import { sanitizeHeaders, manifestFetchFailure, type ManifestFetchFailure } from './manifest-fetch';
-import { httpUrl, isRedirect, nextHop, requestHeaders, transport, upstreamOptions } from '../upstream';
+import {
+  httpUrl,
+  isLoopbackUrl,
+  isRedirect,
+  nextHop,
+  refuseLoopbackLookup,
+  requestHeaders,
+  transport,
+  upstreamOptions,
+  type FetchOptions,
+} from '../upstream';
+
+export type { FetchOptions };
 
 export const STREAM_TITLE_MAX_BYTES = 40 * 1024;
 export const STREAM_TITLE_TIMEOUT_MS = 5000;
@@ -59,7 +71,11 @@ function boundedTimeout(value: unknown): number {
  * Open one http(s) stream asking for ICY metadata and report the first
  * non-empty title. Redirects are followed; `done` runs exactly once.
  */
-export function fetchStreamTitle(input: StreamTitleRequest, done: (result: StreamTitleResult) => void): void {
+export function fetchStreamTitle(
+  input: StreamTitleRequest,
+  done: (result: StreamTitleResult) => void,
+  fetchOptions: FetchOptions = {},
+): void {
   const first = httpUrl(input.url);
   if (!first) {
     done(manifestFetchFailure('bad_url', 'Only http and https URLs are allowed'));
@@ -190,6 +206,13 @@ export function fetchStreamTitle(input: StreamTitleRequest, done: (result: Strea
   };
 
   const hop = (url: nodeUrl.Url, redirects: number, carried: Record<string, string>, auth: string): void => {
+    const refuse = (): void => {
+      finish(manifestFetchFailure('loopback', 'The address is this device'));
+    };
+    if (!fetchOptions.allowLoopback && isLoopbackUrl(url)) {
+      refuse();
+      return;
+    }
     const outgoing = requestHeaders(url.protocol || '', carried);
     outgoing['accept-encoding'] = 'identity';
     outgoing['icy-metadata'] = '1';
@@ -202,6 +225,7 @@ export function fetchStreamTitle(input: StreamTitleRequest, done: (result: Strea
       return;
     }
     active = req;
+    if (!fetchOptions.allowLoopback) refuseLoopbackLookup(req, refuse);
     req.on('error', (e: Error) => {
       if (active !== req) return;
       if (url.protocol === 'http:' && /parse error/i.test(e.message)) {

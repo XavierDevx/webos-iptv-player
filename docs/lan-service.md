@@ -105,6 +105,11 @@ when and how long the app waits is in
 The app sends the URL percent-encoded (`new URL(url).href`), because
 Node.js 0.12's `url.parse` passes a non-ASCII path through as raw bytes.
 
+Both `fetchManifest` and `fetchStreamTitle` refuse a loopback target, by
+address or by a host name that resolves to one, and answer `loopback`; a
+playlist's URLs are untrusted, and the service must not read its own routes
+for them. The loopback proxy applies the same rule to its upstreams.
+
 Request:
 
 ```json

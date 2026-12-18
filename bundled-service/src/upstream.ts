@@ -6,6 +6,7 @@
 
 import * as http from 'http';
 import * as https from 'https';
+import * as net from 'net';
 import * as nodeUrl from 'url';
 
 export const MAX_REDIRECTS = 5;
@@ -104,4 +105,52 @@ export function nextHop(
     carried: sameOrigin ? carried : withoutCredentials(carried),
     auth: sameOrigin ? next.auth || auth : '',
   };
+}
+
+export interface FetchOptions {
+  /** Tests only: let a fetch reach a loopback address. */
+  allowLoopback?: boolean;
+}
+
+// 127/8, 0/8, ::1, ::, and their IPv4-mapped forms.
+export function isLoopbackAddress(address: string): boolean {
+  let host = String(address || '').toLowerCase();
+  if (host.charAt(0) === '[' && host.charAt(host.length - 1) === ']') host = host.slice(1, -1);
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(host);
+  if (mapped) host = mapped[1];
+  if (net.isIPv4(host)) {
+    const first = Number(host.split('.')[0]);
+    return first === 127 || first === 0;
+  }
+  if (!net.isIPv6(host)) return false;
+  const halves = host.split('::');
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length > 1 && halves[1] ? halves[1].split(':') : [];
+  const groups = head.concat(new Array(Math.max(0, 8 - head.length - tail.length) + 1).join('0').split(''), tail)
+    .map(group => parseInt(group || '0', 16));
+  if (groups.length !== 8) return false;
+  for (let i = 0; i < 5; i++) {
+    if (groups[i] !== 0) return false;
+  }
+  if (groups[5] === 0xffff) return (groups[6] >> 8) === 127 || (groups[6] >> 8) === 0;
+  return groups[5] === 0 && groups[6] === 0 && groups[7] <= 1;
+}
+
+/** A URL that names a loopback address; a name that resolves to one is caught at lookup. */
+export function isLoopbackUrl(url: nodeUrl.Url): boolean {
+  return isLoopbackAddress(url.hostname || '');
+}
+
+/** Calls `refuse` when the request's host name resolves to loopback, before it connects. */
+export function refuseLoopbackLookup(req: http.ClientRequest, refuse: () => void): void {
+  req.on('socket', (socket: net.Socket) => {
+    // A reused keep-alive socket already passed this check; `_connecting` is Node.js 0.12's name.
+    const state = socket as unknown as { connecting?: boolean; _connecting?: boolean };
+    if (!state.connecting && !state._connecting) return;
+    socket.once('lookup', (error: Error | null, address: string) => {
+      if (error || !isLoopbackAddress(address)) return;
+      refuse();
+      socket.destroy();
+    });
+  });
 }

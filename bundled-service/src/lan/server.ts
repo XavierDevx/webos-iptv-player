@@ -32,6 +32,7 @@ import {
   newSetupCredentials,
   pairingSucceeded,
   resetSetupCredentials,
+  secretMatches,
   startPairingAttempt,
   type SetupCredentials,
 } from './credentials';
@@ -255,7 +256,7 @@ export function startServer(
     }
 
     // The phone's side: the setup token.
-    if (query('token') !== credentials.token) {
+    if (!secretMatches(credentials.token, query('token'))) {
       sendJson(res, 403, { error: 'Invalid setup token' });
       return;
     }
@@ -359,7 +360,7 @@ export function startServer(
           sendJson(res, 400, { error: 'Invalid pairing request' });
           return;
         }
-        if (submitted !== credentials.pairingCode) {
+        if (!secretMatches(credentials.pairingCode, submitted)) {
           sendJson(res, attempt.blockedUntil ? 429 : 401, {
             error: attempt.blockedUntil ? 'Too many pairing attempts' : 'Invalid pairing code',
             retryAfter: attempt.blockedUntil ? Math.ceil(PAIRING_LOCK_MS / 1000) : undefined,
@@ -389,13 +390,13 @@ export function startServer(
           sendJson(res, 400, { error: e instanceof Error ? e.message : String(e) });
         }
       } else if (pathname === ROUTES.setupState && req.method === 'GET') {
-        if (query('token') !== credentials.token) {
+        if (!secretMatches(credentials.token, query('token'))) {
           sendJson(res, 403, { error: 'Invalid setup token' });
           return;
         }
         sendJson(res, 200, setupState.get());
       } else if (pathname === ROUTES.setupActions && req.method === 'POST') {
-        if (query('token') !== credentials.token) {
+        if (!secretMatches(credentials.token, query('token'))) {
           sendJson(res, 403, { error: 'Invalid setup token' });
           return;
         }
@@ -415,7 +416,7 @@ export function startServer(
         }
         sendJson(res, 200, setupActions.list());
       } else if (pathname.indexOf(ROUTES.setupActions + '/') === 0 && req.method === 'GET') {
-        if (query('token') !== credentials.token) {
+        if (!secretMatches(credentials.token, query('token'))) {
           sendJson(res, 403, { error: 'Invalid setup token' });
           return;
         }
@@ -434,7 +435,7 @@ export function startServer(
       } else if (pathname.indexOf('/companion/') === 0) {
         await handleCompanion(req, res, pathname, query);
       } else if (pathname === ROUTES.uploads && req.method === 'POST') {
-        if (query('token') !== credentials.token) {
+        if (!secretMatches(credentials.token, query('token'))) {
           sendJson(res, 403, { error: 'Invalid setup token' });
           return;
         }
@@ -448,7 +449,7 @@ export function startServer(
           sendJson(res, 400, { error: e instanceof Error ? e.message : String(e) });
         }
       } else if (pathname === ROUTES.uploads) {
-        if (!isLoopback(req) && query('token') !== credentials.token) {
+        if (!isLoopback(req) && !secretMatches(credentials.token, query('token'))) {
           sendJson(res, 403, { error: 'Invalid setup token' });
           return;
         }
@@ -470,7 +471,7 @@ export function startServer(
           sendJson(res, 400, { error: 'Invalid upload id' });
           return;
         }
-        if (!isLoopback(req) && query('token') !== credentials.token) {
+        if (!isLoopback(req) && !secretMatches(credentials.token, query('token'))) {
           sendJson(res, 403, { error: 'Invalid setup token' });
           return;
         }

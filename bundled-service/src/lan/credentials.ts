@@ -41,6 +41,18 @@ const MAX_COOLDOWN_MS = 60 * 60 * 1000;
 const QUIET_MS = 10 * 60 * 1000;
 const COOLDOWN_RESET_MS = 60 * 60 * 1000;
 
+/**
+ * Whether a submitted value is the secret, compared over its whole length so
+ * the time taken does not tell how many leading characters matched. Node.js
+ * 0.12 has no crypto.timingSafeEqual.
+ */
+export function secretMatches(secret: string, submitted: unknown): boolean {
+  if (typeof submitted !== 'string' || !secret || submitted.length !== secret.length) return false;
+  let diff = 0;
+  for (let i = 0; i < secret.length; i++) diff |= secret.charCodeAt(i) ^ submitted.charCodeAt(i);
+  return diff === 0;
+}
+
 function newToken(): string {
   return randomBytes(16).toString('hex');
 }

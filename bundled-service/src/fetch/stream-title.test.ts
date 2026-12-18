@@ -6,6 +6,7 @@ import {
   STREAM_TITLE_MAX_BYTES,
   fetchStreamTitle,
   parseStreamTitle,
+  type FetchOptions,
   type StreamTitleRequest,
   type StreamTitleResult,
 } from './stream-title';
@@ -66,8 +67,11 @@ function icy(res: http.ServerResponse, metaint: string | null, chunks: Buffer[],
   next();
 }
 
-function result(request: StreamTitleRequest): Promise<StreamTitleResult> {
-  return new Promise(resolve => fetchStreamTitle(request, resolve));
+function result(
+  request: StreamTitleRequest,
+  options: FetchOptions = { allowLoopback: true },
+): Promise<StreamTitleResult> {
+  return new Promise(resolve => fetchStreamTitle(request, resolve, options));
 }
 
 beforeAll(async () => {
@@ -192,6 +196,15 @@ describe('fetchStreamTitle', () => {
     expect(await result({ url: `${base}/redirect` })).toEqual({ returnValue: true, title: 'Artist 1 - Track 1' });
   });
 
+  it('refuses a loopback address or a name that resolves to one, without connecting', async () => {
+    seen.length = 0;
+    const port = new URL(base).port;
+    for (const url of [`${base}/a`, `http://localhost:${port}/a`, `http://[::1]:${port}/a`]) {
+      expect(await result({ url }, {})).toMatchObject({ returnValue: false, errorCode: 'loopback' });
+    }
+    expect(seen.length).toBe(0);
+  });
+
   it('forwards channel headers but not routing headers', async () => {
     seen.length = 0;
     await result({ url: `${base}/a`, headers: { Referer: 'http://host/', Host: 'evil.example' } });
@@ -203,7 +216,7 @@ describe('fetchStreamTitle', () => {
 describe('fetchStreamTitle Luna registration', () => {
   function call(msg: Partial<LunaMsg>): Promise<Record<string, unknown>> {
     const handlers: Record<string, (msg: LunaMsg) => void> = {};
-    registerManifestFetchService({ register: (name, h) => { handlers[name] = h; } }, APP);
+    registerManifestFetchService({ register: (name, h) => { handlers[name] = h; } }, APP, { allowLoopback: true });
     return new Promise((resolve) => {
       handlers.fetchStreamTitle({ ...msg, respond: r => resolve(r as Record<string, unknown>) } as LunaMsg);
     });

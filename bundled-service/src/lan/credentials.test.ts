@@ -2,7 +2,35 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { loadSetupCredentials, pairingSucceeded, resetSetupCredentials, startPairingAttempt } from './credentials';
+import {
+  loadSetupCredentials,
+  pairingSucceeded,
+  resetSetupCredentials,
+  secretMatches,
+  startPairingAttempt,
+} from './credentials';
+
+describe('secretMatches', () => {
+  it('accepts only the exact secret', () => {
+    const secret = '0123456789abcdef0123456789abcdef';
+    expect(secretMatches(secret, secret)).toBe(true);
+    expect(secretMatches(secret, 'a' + secret.slice(1))).toBe(false);
+    expect(secretMatches(secret, secret.slice(0, -1) + 'a')).toBe(false);
+    expect(secretMatches(secret, secret.slice(0, -1))).toBe(false);
+    expect(secretMatches(secret, secret + '0')).toBe(false);
+    expect(secretMatches(secret, '')).toBe(false);
+  });
+
+  it('rejects a value that is not a string, such as a repeated query parameter', () => {
+    for (const value of [undefined, null, 5, ['0123'], { length: 4 }]) {
+      expect(secretMatches('0123', value)).toBe(false);
+    }
+  });
+
+  it('never matches an empty secret', () => {
+    expect(secretMatches('', '')).toBe(false);
+  });
+});
 
 describe('setup credentials', () => {
   let dataDir = '';
@@ -41,7 +69,10 @@ describe('setup credentials', () => {
     expect(warn.mock.calls.some(args => args.join(' ').includes('event=pairing.save_failed reason=ENOENT'))).toBe(true);
   });
 
-  it('keeps a reset when the new token cannot be saved, by removing the old one', () => {
+  // Root writes through a read-only file or directory, so there is no failure to test.
+  const unprivileged = typeof process.getuid === 'function' && process.getuid() !== 0;
+
+  it.skipIf(!unprivileged)('keeps a reset when the new token cannot be saved, by removing the old one', () => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-creds-'));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const credentials = loadSetupCredentials(dataDir);
@@ -52,7 +83,7 @@ describe('setup credentials', () => {
     expect(loadSetupCredentials(dataDir).token).not.toBe(credentials.token);
   });
 
-  it('reports a reset the next run would undo', () => {
+  it.skipIf(!unprivileged)('reports a reset the next run would undo', () => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-creds-'));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const credentials = loadSetupCredentials(dataDir);

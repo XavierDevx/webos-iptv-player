@@ -383,7 +383,7 @@ function manifestFetchSmoke() {
   var handler = null;
   registerManifestFetchService({
     register: function (name, h) { if (name === 'fetchManifest') handler = h; },
-  }, 'com.example.app');
+  }, 'com.example.app', { allowLoopback: true });
   if (!handler) throw new Error('fetchManifest was not registered');
   var playlist = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv1.m3u8\n';
   var origin = http.createServer(function (req, res) {
@@ -435,6 +435,24 @@ function manifestFetchSmoke() {
       return call('com.example.app', { url: 'file:///a' });
     }).then(function (rejected) {
       if (rejected.errorCode !== 'bad_url') throw new Error('fetchManifest accepted a file URL');
+      // Without the test option the service refuses loopback, by address and
+      // by a name that resolves to it.
+      var guarded = null;
+      registerManifestFetchService({
+        register: function (name, h) { if (name === 'fetchManifest') guarded = h; },
+      }, 'com.example.app');
+      var port = origin.address().port;
+      return Promise.all(['127.0.0.1', 'localhost'].map(function (host) {
+        return new Promise(function (resolve) {
+          guarded({ sender: 'com.example.app', payload: { url: 'http://' + host + ':' + port + '/a' }, respond: resolve });
+        });
+      }));
+    }).then(function (refused) {
+      refused.forEach(function (reply) {
+        if (reply.returnValue !== false || reply.errorCode !== 'loopback') {
+          throw new Error('fetchManifest reached loopback: ' + JSON.stringify(reply));
+        }
+      });
     });
   }).then(function () {
     origin.close();
@@ -453,7 +471,7 @@ function streamTitleSmoke() {
   var handler = null;
   registerManifestFetchService({
     register: function (name, h) { if (name === 'fetchStreamTitle') handler = h; },
-  }, 'com.example.app');
+  }, 'com.example.app', { allowLoopback: true });
   if (!handler) throw new Error('fetchStreamTitle was not registered');
   var text = "StreamTitle='Artist 1 - Track 1';";
   var block = new Buffer(1 + 48);
