@@ -5,6 +5,8 @@ import { createLogger } from '../utils/logger';
 import { t } from '../i18n';
 import { WebVttCueTrack } from './webvtt-cue-track';
 
+export { planSameTextMerges } from './webvtt-cue-track';
+
 const log = createLogger('HlsSubs');
 
 const POLL_MS = 2000;        // subtitle media playlist target-duration is ~2s
@@ -311,14 +313,7 @@ export class HlsSubtitles {
   // clamped per segment, so they overlap (a doubled line) or leave a small gap (a blink).
   // Merge each run of identical-text cues within MERGE_GAP_S into one continuous cue.
   private mergeSameTextCues(): void {
-    const list = this.track?.cues;
-    if (!list || list.length < 2) return;
-    const cues: VTTCue[] = [];
-    for (let i = 0; i < list.length; i++) cues.push(list[i] as VTTCue);
-    for (const g of planSameTextMerges(cues, MERGE_GAP_S, CUE_RETENTION_S)) {
-      cues[g.keep].endTime = g.end;
-      for (const d of g.drop) this.track!.removeCue(cues[d]);
-    }
+    this.cueTrack.mergeSameText(MERGE_GAP_S, CUE_RETENTION_S);
   }
 
   // Map the subtitle wall-clock timeline to the video media clock. Returns null until
@@ -430,33 +425,6 @@ export function newestPdt(segments: Segment[]): number | null {
   let newest: number | null = null;
   for (const s of segments) if (s.pdtMs != null && (newest == null || s.pdtMs > newest)) newest = s.pdtMs;
   return newest;
-}
-
-/** Plan merges of adjacent same-text cues (sorted by startTime) within `gapS` of each
- *  other, scanning only the tail within `windowS` of the newest. Returns one group per
- *  run that has anything to absorb: `keep` (anchor index), `drop` (absorbed indices),
- *  `end` (the run's max endTime). Pure, so the merge logic is unit-tested. */
-export function planSameTextMerges(
-  cues: ReadonlyArray<{ text: string; startTime: number; endTime: number }>,
-  gapS: number, windowS: number,
-): Array<{ keep: number; drop: number[]; end: number }> {
-  if (cues.length < 2) return [];
-  const newest = cues[cues.length - 1].startTime;
-  const groups: Array<{ keep: number; drop: number[]; end: number }> = [];
-  let cur: { keep: number; drop: number[]; end: number } | null = null;
-  for (let i = 0; i < cues.length; i++) {
-    const c = cues[i];
-    if (c.startTime < newest - windowS) continue; // recent tail only
-    if (cur && cues[cur.keep].text === c.text && c.startTime <= cur.end + gapS) {
-      cur.drop.push(i);
-      if (c.endTime > cur.end) cur.end = c.endTime;
-    } else {
-      if (cur && cur.drop.length) groups.push(cur);
-      cur = { keep: i, drop: [], end: c.endTime };
-    }
-  }
-  if (cur && cur.drop.length) groups.push(cur);
-  return groups;
 }
 
 /** Oldest PROGRAM-DATE-TIME in the playlist (the window start's wall clock), or null

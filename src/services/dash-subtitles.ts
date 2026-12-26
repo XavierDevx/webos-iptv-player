@@ -10,6 +10,8 @@ import { WebVttCueTrack } from './webvtt-cue-track';
 const log = createLogger('DashSubs');
 const POLL_MS = 2000;
 const CUE_RETENTION_S = 30;
+// The source clips a caption at segment boundaries, so its pieces abut exactly.
+const MERGE_GAP_S = 0.05;
 
 export class DashSubtitles {
   private video: HTMLVideoElement | null = null;
@@ -149,6 +151,7 @@ export class DashSubtitles {
       );
       const currentKeys = new Set(segments.map(segment =>
         segment.range ? `${segment.url}|${segment.range}` : segment.url));
+      let added = false;
       for (const segment of relevant) {
         const key = segment.range ? `${segment.url}|${segment.range}` : segment.url;
         if (this.seen.has(key)) continue;
@@ -175,12 +178,13 @@ export class DashSubtitles {
         for (const cue of parsed.cues) {
           const start = cueMediaTime(segment, cue.start, parsed.mapLocal);
           const end = start + cue.end - cue.start;
-          this.cueTrack.add(start, end, cue.text, cue.settings);
+          if (this.cueTrack.add(start, end, cue.text, cue.settings)) added = true;
         }
       }
       for (const key of Array.from(this.seen)) {
         if (!currentKeys.has(key)) this.seen.delete(key);
       }
+      if (added) this.cueTrack.mergeSameText(MERGE_GAP_S, CUE_RETENTION_S);
       this.cueTrack.prune(this.now() - CUE_RETENTION_S);
     } catch (e) {
       log.debug('subtitles refresh failed:', e);

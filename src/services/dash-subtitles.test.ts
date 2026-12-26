@@ -383,6 +383,73 @@ describe('DashSubtitles helpers', () => {
   });
 });
 
+describe('DashSubtitles caption continuity', () => {
+  // A live MPD of three 4s WebVTT segments, each served from `vtt`.
+  async function playSegments(vtt: Record<string, string>) {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+    const manifest = `<?xml version="1.0"?><MPD
+      xmlns="urn:mpeg:dash:schema:mpd:2011" type="static">
+      <Period><AdaptationSet contentType="text" mimeType="text/vtt" lang="l1">
+        <SegmentTemplate media="sub-$Time$.vtt" timescale="1">
+          <SegmentTimeline><S t="20" d="4" r="2"/></SegmentTimeline>
+        </SegmentTemplate>
+        <Representation id="s1"/>
+      </AdaptationSet></Period></MPD>`;
+    vi.stubGlobal('fetch', vi.fn(faultFetch(url => ({
+      body: url.endsWith('.mpd') ? manifest : vtt[url.split('/').pop() ?? ''] ?? 'WEBVTT\n',
+    }))));
+    vi.stubGlobal('VTTCue', class {
+      constructor(public startTime: number, public endTime: number, public text: string) {}
+    });
+    const cues: Array<{ startTime: number; endTime: number; text: string }> = [];
+    const track = {
+      mode: 'disabled',
+      cues,
+      addCue: (cue: typeof cues[number]) => cues.push(cue),
+      removeCue: (cue: typeof cues[number]) => { cues.splice(cues.indexOf(cue), 1); },
+    };
+    const video = {
+      currentTime: 20,
+      seekable: { length: 1, start: () => 20, end: () => 32 },
+      addTextTrack: () => track,
+    } as unknown as HTMLVideoElement;
+    const service = new DashSubtitles();
+    await service.start(video, 'http://host/stream.mpd', { lang: 'l1' });
+    const result = cues.map(cue => [cue.startTime, cue.endTime, cue.text]);
+    service.stop();
+    return result;
+  }
+
+  it('joins a caption the source clips at segment boundaries into one cue', async () => {
+    expect(await playSegments({
+      'sub-20.vtt': 'WEBVTT\n\n00:00:22.600 --> 00:00:24.000\nAlpha\n',
+      'sub-24.vtt': 'WEBVTT\n\n00:00:24.000 --> 00:00:28.000\nAlpha\n',
+      'sub-28.vtt': 'WEBVTT\n\n00:00:28.000 --> 00:00:28.900\nAlpha\n',
+    })).toEqual([[22.6, 28.9, 'Alpha']]);
+  });
+
+  it('leaves one cue when two segments carry the same caption whole', async () => {
+    expect(await playSegments({
+      'sub-20.vtt': 'WEBVTT\n\n00:00:23.000 --> 00:00:25.000\nAlpha\n',
+      'sub-24.vtt': 'WEBVTT\n\n00:00:23.000 --> 00:00:25.000\nAlpha\n',
+    })).toEqual([[23, 25, 'Alpha']]);
+  });
+
+  it('keeps the same text apart when a real pause separates it', async () => {
+    expect(await playSegments({
+      'sub-20.vtt': 'WEBVTT\n\n00:00:21.000 --> 00:00:22.000\nAlpha\n',
+      'sub-24.vtt': 'WEBVTT\n\n00:00:25.000 --> 00:00:26.000\nAlpha\n',
+    })).toEqual([[21, 22, 'Alpha'], [25, 26, 'Alpha']]);
+  });
+
+  it('keeps a repeated line that follows after a short pause', async () => {
+    expect(await playSegments({
+      'sub-20.vtt': 'WEBVTT\n\n00:00:22.000 --> 00:00:22.500\nNo.\n\n00:00:23.200 --> 00:00:23.700\nNo.\n',
+    })).toEqual([[22, 22.5, 'No.'], [23.2, 23.7, 'No.']]);
+  });
+});
+
 describe('DashSubtitles over a failing server', () => {
   const MPD = `<?xml version="1.0"?><MPD
     xmlns="urn:mpeg:dash:schema:mpd:2011" type="static">

@@ -124,6 +124,23 @@ export class WebVttCueTrack {
     return this.track === track || this.display === track;
   }
 
+  /**
+   * Joins each run of same-text cues that follow each other within `gapS` into
+   * one continuous cue, scanning only the cues within `windowS` of the newest.
+   * A source that clips a caption at its segment boundaries otherwise makes the
+   * engine draw each piece as a box of its own.
+   */
+  mergeSameText(gapS: number, windowS: number): void {
+    const list = this.track?.cues;
+    if (!list || !this.track || list.length < 2) return;
+    const cues: VTTCue[] = [];
+    for (let i = 0; i < list.length; i++) cues.push(list[i] as VTTCue);
+    for (const g of planSameTextMerges(cues, gapS, windowS)) {
+      cues[g.keep].endTime = g.end;
+      for (const d of g.drop) this.track.removeCue(cues[d]);
+    }
+  }
+
   prune(cutoff: number): void {
     const cues = this.track?.cues;
     if (!cues || !this.track) return;
@@ -198,4 +215,31 @@ function shownCue(cue: VTTCue): VTTCue {
     try { to[key] = from[key]; } catch { /* unsupported setting */ }
   }
   return shown;
+}
+
+/** Plan merges of adjacent same-text cues (sorted by startTime) within `gapS` of each
+ *  other, scanning only the tail within `windowS` of the newest. Returns one group per
+ *  run that has anything to absorb: `keep` (anchor index), `drop` (absorbed indices),
+ *  `end` (the run's max endTime). Pure, so the merge logic is unit-tested. */
+export function planSameTextMerges(
+  cues: ReadonlyArray<{ text: string; startTime: number; endTime: number }>,
+  gapS: number, windowS: number,
+): Array<{ keep: number; drop: number[]; end: number }> {
+  if (cues.length < 2) return [];
+  const newest = cues[cues.length - 1].startTime;
+  const groups: Array<{ keep: number; drop: number[]; end: number }> = [];
+  let cur: { keep: number; drop: number[]; end: number } | null = null;
+  for (let i = 0; i < cues.length; i++) {
+    const c = cues[i];
+    if (c.startTime < newest - windowS) continue; // recent tail only
+    if (cur && cues[cur.keep].text === c.text && c.startTime <= cur.end + gapS) {
+      cur.drop.push(i);
+      if (c.endTime > cur.end) cur.end = c.endTime;
+    } else {
+      if (cur && cur.drop.length) groups.push(cur);
+      cur = { keep: i, drop: [], end: c.endTime };
+    }
+  }
+  if (cur && cur.drop.length) groups.push(cur);
+  return groups;
 }

@@ -127,7 +127,10 @@ MPD remains available to the native player.
 
 Raw `text/vtt` renditions do not appear as native `TextTrack` entries on the
 tested TV. `DashSubtitles` fetches and parses them, then sends their cues to the
-same `WebVttCueTrack` renderer used by HLS.
+same `WebVttCueTrack` renderer used by HLS. A source that clips a caption at its
+segment boundaries sends one cue per piece, and the engine draws each piece as a
+box of its own, so the caption seems to repeat at every cut. `DashSubtitles` joins
+same-text cues that abut (within 0.05 s) into one, as HLS does.
 
 Supported addressing and timing include:
 
