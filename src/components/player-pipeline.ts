@@ -162,6 +162,7 @@ interface ShakaPlayerRuntime extends ShakaPlayerLike {
   addEventListener(type: string, listener: (event: Event) => void): void;
   attach(video: HTMLVideoElement): Promise<void>;
   configure(config: Record<string, unknown>): boolean;
+  setVideoContainer(container: HTMLElement): void;
   getNetworkingEngine(): {
     registerRequestFilter(filter: (type: number, request: ShakaRequest) => void): void;
   } | null;
@@ -2224,6 +2225,19 @@ export class PlayerPipeline {
         // Highest starts at the top variant; the estimate only seeds ABR.
         ...(rule.kind === 'highest' ? { abr: { defaultBandwidthEstimate: 1000000000 } } : {}),
       };
+      // SPIKE: Shaka's DOM displayer draws bitmap captions its native one drops.
+      if (!drm && isWebOS()) {
+        let box = document.getElementById('spike-subs');
+        if (!box) {
+          box = document.createElement('div');
+          box.id = 'spike-subs';
+          box.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px;'
+            + 'z-index:2;pointer-events:none;';
+          document.body.appendChild(box);
+        }
+        player.setVideoContainer(box);
+        log.info('Spike: DOM text displayer', 'event=spike.uitext', label);
+      }
       const sentNames = this.applyStreamHeaders(player, shaka, url, loadToken);
       const errorDetail = (error: unknown) => {
         // A DRM error, the license request's included, never carried them.

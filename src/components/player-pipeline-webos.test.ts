@@ -126,6 +126,7 @@ function stubShaka() {
     load = load;
     selectAudioTrack(): void {}
     selectTextTrack(): void {}
+    setVideoContainer(): void {}
   }
   vi.stubGlobal('__shaka', {
     Player,
