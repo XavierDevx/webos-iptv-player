@@ -160,6 +160,19 @@ describe('parseMpd', () => {
       .toEqual(['webvtt', 'native', 'native', 'native']);
   });
 
+  it('flags a manifest whose text set is stpp, however the codec is spelled', () => {
+    const stpp = (set: string) => parseMpd(mpd(`<Period>${set}</Period>`)).stpp;
+    expect(stpp(`<AdaptationSet mimeType="application/mp4" codecs="stpp.ttml.im1t">
+      <Representation id="s1"/></AdaptationSet>`)).toBe(true);
+    expect(stpp(`<AdaptationSet contentType="text" mimeType="application/mp4">
+      <Representation id="s1" codecs="stpp"/></AdaptationSet>`)).toBe(true);
+    expect(stpp(`<AdaptationSet mimeType="application/mp4" codecs="wvtt">
+      <Representation id="s1"/></AdaptationSet>`)).toBe(false);
+    expect(stpp(`<AdaptationSet contentType="text" mimeType="text/vtt">
+      <Representation id="s1"/></AdaptationSet>`)).toBe(false);
+    expect(stpp('')).toBe(false);
+  });
+
   it('resolves a single-file DASH WebVTT rendition through inherited BaseURLs', () => {
     const r = parseMpd(mpd(`<BaseURL>media/</BaseURL><Period>
       <BaseURL>period/</BaseURL>
@@ -481,7 +494,7 @@ describe('parseMpd', () => {
 
   it('returns an empty result for malformed, truncated and non-MPD XML', () => {
     const empty = { audio: [], subtitles: [], closedCaptions: [], variants: [],
-      isLive: false, hasContentProtection: false, drm: null, keyIds: [], clearKeyDeclared: false };
+      isLive: false, hasContentProtection: false, drm: null, keyIds: [], clearKeyDeclared: false, stpp: false };
     expect(parseMpd('<MPD><Period><AdaptationSet')).toEqual(empty);
     expect(parseMpd('')).toEqual(empty);
     expect(parseMpd('<html><body>error</body></html>')).toEqual(empty);

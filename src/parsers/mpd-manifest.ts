@@ -15,6 +15,8 @@ export interface MpdManifest {
   keyIds: string[];
   /** A ContentProtection names ClearKey itself. */
   clearKeyDeclared: boolean;
+  /** A text set carries TTML in MP4 (`stpp`). */
+  stpp: boolean;
 }
 
 export interface MpdDrmInfo {
@@ -38,7 +40,7 @@ const DV_CODECS = ['dvh1', 'dvhe', 'dvav', 'dva1', 'dav1', 'dvc1'];
 
 const EMPTY: MpdManifest = {
   audio: [], subtitles: [], closedCaptions: [], variants: [],
-  isLive: false, hasContentProtection: false, drm: null, keyIds: [], clearKeyDeclared: false,
+  isLive: false, hasContentProtection: false, drm: null, keyIds: [], clearKeyDeclared: false, stpp: false,
 };
 
 function keyProtection(root: Element): Pick<MpdManifest, 'keyIds' | 'clearKeyDeclared'> {
@@ -583,6 +585,7 @@ export function parseMpd(
   const priorities: number[] = [];
   let audioCodec = '';
   let atmos = false;
+  let stpp = false;
 
   for (const set of children(period, 'AdaptationSet')) {
     const reps = children(set, 'Representation');
@@ -604,6 +607,7 @@ export function parseMpd(
       if (!audioCodec) audioCodec = attr(set, rep, 'codecs');
       if (!atmos) atmos = isAtmos(set, rep);
     } else if (kind === 'text') {
+      if (/^stpp(?:\.|$)/i.test(attr(set, rep, 'codecs'))) stpp = true;
       subtitles.push({
         name: label(set),
         lang: set.getAttribute('lang') || '',
@@ -662,6 +666,7 @@ export function parseMpd(
     isLive: root.getAttribute('type') === 'dynamic',
     hasContentProtection: !!drm,
     drm,
+    stpp,
     ...keyProtection(root),
   };
 }

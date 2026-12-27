@@ -502,6 +502,41 @@ describe('PlayerPipeline webOS DASH', () => {
     expect(vi.mocked(pipeline.opts.onManifest).mock.calls[0][0].audio).toHaveLength(2);
   });
 
+  const withText = (codec: string) => MPD.replace('<Period>',
+    '<Period><AdaptationSet contentType="video" mimeType="video/mp4">' +
+    '<Representation id="v1" width="1920" height="1080" codecs="avc1.640028"/>' +
+    '</AdaptationSet><AdaptationSet contentType="text" mimeType="application/mp4" lang="l3">' +
+    `<Representation id="s3" codecs="${codec}"/></AdaptationSet>`);
+
+  it('routes a clear MPD with an stpp subtitle set through Shaka', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(withText('stpp.ttml.im1t'))));
+    const shaka = stubShaka();
+    const logs: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { logs.push(args.join(' ')); });
+    const video = videoElement();
+    const pipeline = await pipelineFor(video);
+
+    pipeline.load('http://host/a.mpd', null);
+
+    await vi.waitFor(() => expect(shaka.load).toHaveBeenCalledWith('http://host/a.mpd'));
+    expect(video.querySelector('source')).toBeNull();
+    expect(pipeline.isMseActive()).toBe(true);
+    expect(logs.join('\n')).toContain('event=playback.dash.stpp.shaka load=1');
+  });
+
+  it('keeps a clear MPD with a wvtt subtitle set on the native pipeline', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(withText('wvtt'))));
+    const shaka = stubShaka();
+    const video = videoElement();
+    const pipeline = await pipelineFor(video);
+
+    pipeline.load('http://host/a.mpd', null);
+
+    await vi.waitFor(() => expect(video.play).toHaveBeenCalledOnce());
+    expect(shaka.load).not.toHaveBeenCalled();
+    expect(pipeline.isMseActive()).toBe(false);
+  });
+
   it('takes the error path immediately for a DRM-protected MPD', async () => {
     const drm = MPD.replace('<Period>',
       '<Period><AdaptationSet contentType="video" mimeType="video/mp4">' +
@@ -554,7 +589,8 @@ describe('PlayerPipeline webOS DASH', () => {
       '<ContentProtection ' +
       'schemeIdUri="urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95"/>' +
       '<Representation id="v1" width="1920" height="1080" codecs="avc1.640028"/>' +
-      '</AdaptationSet>');
+      '</AdaptationSet><AdaptationSet contentType="text" mimeType="application/mp4" lang="l3">' +
+      '<Representation id="s3" codecs="stpp"/></AdaptationSet>');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(playReady)));
     const request = vi.fn();
     class FakePalmServiceBridge {
@@ -2163,7 +2199,7 @@ describe('PlayerPipeline webOS Luna routing', () => {
   describe('DASH', () => {
     const PLAYREADY_SCHEME = '9a04f079-9840-4286-ab92-e65be0885f95';
     const WIDEVINE_SCHEME = 'edef8ba9-79d6-4ace-a3c8-27dcd51d21ed';
-    const mpd = (scheme = '') => `<?xml version="1.0"?>
+    const mpd = (scheme = '', textCodec = 'wvtt') => `<?xml version="1.0"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="dynamic">
   <Period>
     <AdaptationSet contentType="video" mimeType="video/mp4">
@@ -2177,7 +2213,7 @@ describe('PlayerPipeline webOS Luna routing', () => {
       <Representation id="s1"/>
     </AdaptationSet>
     <AdaptationSet contentType="text" mimeType="application/mp4" lang="l2" label="Track 2">
-      <Representation id="s2" codecs="stpp"/>
+      <Representation id="s2" codecs="${textCodec}"/>
     </AdaptationSet>
   </Period>
 </MPD>`;
@@ -2422,6 +2458,30 @@ describe('PlayerPipeline webOS Luna routing', () => {
       expect(logs.join('\n')).toContain('event=playback.luna.skipped load=1 reason=drm_mse headers=referer');
       expect(luna.sessions).toHaveLength(0);
       expect(pipeline.isMseActive()).toBe(true);
+    });
+
+    it('keeps a clear MPD with an stpp subtitle set on Shaka', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(mpd('', 'stpp'))));
+      const shaka = stubShaka();
+      const pipeline = await pipelineFor(videoElement());
+
+      pipeline.load('http://host/a.mpd', null, { headers: REFERER });
+
+      await vi.waitFor(() => expect(shaka.load).toHaveBeenCalledWith('http://host/a.mpd'));
+      expect(logs.join('\n')).toContain('event=playback.luna.skipped load=1 reason=stpp_mse headers=referer');
+      expect(luna.sessions).toHaveLength(0);
+      expect(pipeline.isMseActive()).toBe(true);
+    });
+
+    it('keeps a clear MPD without stpp on Luna', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(mpd())));
+      const shaka = stubShaka();
+      const pipeline = await pipelineFor(videoElement());
+
+      pipeline.load('http://host/a.mpd', null, { headers: REFERER });
+
+      await vi.waitFor(() => expect(luna.sessions).toHaveLength(1));
+      expect(shaka.load).not.toHaveBeenCalled();
     });
 
     describe('channel headers on Shaka', () => {

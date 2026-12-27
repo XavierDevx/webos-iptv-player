@@ -2,15 +2,16 @@
 
 The player supports MPEG-DASH channels on webOS and in the desktop preview.
 Clear and PlayReady streams use the native webOS media pipeline. Widevine,
-ClearKey and the desktop preview use Shaka through MSE.
+ClearKey and the desktop preview use Shaka through MSE, and so does a clear
+stream with an `stpp` subtitle set.
 
 ## Runtime paths
 
 | Platform | Playback path | Track control |
 |---|---|---|
-| webOS, clear or PlayReady | Native `MPEG-DASH` transport | HTML5 audio tracks, self-rendered raw WebVTT, and the native subtitle compositor |
-| webOS, clear or PlayReady, with channel HTTP headers | Luna `com.webos.media/load` with `MPEG-DASH` transport | UMS `sourceInfo` audio tracks and self-rendered raw WebVTT on the Luna clock |
-| webOS, Widevine or ClearKey | Shaka DASH-only through MSE/EME | The `MseEngine` adapter |
+| webOS, clear without `stpp`, or PlayReady | Native `MPEG-DASH` transport | HTML5 audio tracks, self-rendered raw WebVTT, and the native subtitle compositor |
+| webOS, clear without `stpp`, or PlayReady, with channel HTTP headers | Luna `com.webos.media/load` with `MPEG-DASH` transport | UMS `sourceInfo` audio tracks and self-rendered raw WebVTT on the Luna clock |
+| webOS, Widevine or ClearKey, or clear with `stpp` | Shaka DASH-only through MSE/EME | The `MseEngine` adapter |
 | webOS, Widevine or ClearKey, with channel HTTP headers, Media service | Shaka DASH-only, sending the headers a script may set ([below](#channel-http-headers-on-shaka)) | The `MseEngine` adapter |
 | webOS, Widevine or ClearKey, with channel HTTP headers, Local proxy | Shaka DASH-only through the loopback proxy | The `MseEngine` adapter |
 | Desktop preview | Shaka DASH-only | The `MseEngine` adapter |
@@ -158,6 +159,13 @@ Selection is applied again on `playing` because the media ID can appear after
 `loadedmetadata`. The compositor draws only the first native `stpp` or `wvtt`
 AdaptationSet, whatever its role or language, so the picker lists only that
 rendition.
+
+The compositor drew none of the clear streams' bitmap `stpp` captions
+(SMPTE-TT `backgroundImage`) tried on a webOS 26 TV, while Shaka drew the
+same format on ClearKey streams there. Text `stpp` was not tried natively on
+that TV. A clear MPD with an `stpp` text set therefore plays on Shaka (`event=playback.dash.stpp.shaka`; on a
+header channel, `event=playback.luna.skipped reason=stpp_mse`). PlayReady
+stays native, and so does a clear MPD with only WebVTT or `wvtt`.
 
 App `::cue` styling and subtitle offsets apply only to self-rendered raw WebVTT.
 Native compositor positioning and styling are controlled by the media stream

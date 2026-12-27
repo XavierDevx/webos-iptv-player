@@ -137,6 +137,12 @@ function lunaDrmSkip(drm: DrmConfig | null, format: 'hls' | 'dash'): string {
   return drm.type === 'unsupported' ? 'drm_unsupported' : 'drm_mse';
 }
 
+// The TV's compositor draws no stpp captions of a clear DASH stream, so Shaka,
+// which does, plays it.
+function stppNeedsShaka(configured: DrmConfig | null, parsed: MpdManifest | null): boolean {
+  return !configured && !!parsed && parsed.stpp && !parsed.drm;
+}
+
 type HlsType = typeof import('hls.js').default;
 type MpegtsType = typeof import('mpegts.js').default;
 
@@ -1677,6 +1683,11 @@ export class PlayerPipeline {
         this.noteLunaSkip(token, headers, skipped, reason === 'ua_only');
         return;
       }
+      if (stppNeedsShaka(configured, parsed)) {
+        skipped = 'stpp_mse';
+        this.noteLunaSkip(token, headers, skipped, reason === 'ua_only');
+        return;
+      }
       let clientId = '';
       // A URL whose guessed PlayReady retry played skips the clear load that failed.
       const guessedAfter = configured || parsed ? undefined : this.lunaPlayReadyUrls.get(url);
@@ -1902,7 +1913,8 @@ export class PlayerPipeline {
     const configured = parseDrmConfig(extras);
     void this.loadManifest(url, seq, loadToken, 'dash', parsed => {
       if (isShakaDrmConfig(configured)
-          || (!configured && (parsed?.drm?.type === 'widevine' || parsed?.drm?.type === 'clearkey'))) {
+          || (!configured && (parsed?.drm?.type === 'widevine' || parsed?.drm?.type === 'clearkey'))
+          || stppNeedsShaka(configured, parsed)) {
         this.msePending = true;
       }
     }).then(parsed => {
@@ -1940,6 +1952,12 @@ export class PlayerPipeline {
         return;
       }
       this.loadWithShaka(url, loadToken, config);
+      return;
+    }
+    if (stppNeedsShaka(configured, parsed)) {
+      log.info('Clear DASH with stpp captions on Shaka', 'event=playback.dash.stpp.shaka',
+        this.callbacks.playbackLabel(loadToken));
+      this.loadWithShaka(url, loadToken, null);
       return;
     }
     const tiers = parsed ? qualityTiers(parsed.variants) : null;
