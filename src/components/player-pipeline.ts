@@ -13,6 +13,7 @@ import {
 import { fetchClearKeys } from '../services/clearkey-license';
 import { PlayReadyDrm } from '../services/playready-drm';
 import { loadShaka, type ShakaNamespaceLike } from '../services/shaka-loader';
+import { watchTextTrackMerges } from '../services/text-track-merge';
 import { fetchManifestViaService } from '../services/manifest-service';
 import { StorageService } from '../services/storage-service';
 import {
@@ -349,6 +350,7 @@ export class PlayerPipeline {
   private mpegtsPlayer: { destroy(): void } | null = null;
   private engine: MseEngine | null = null;
   private resetWatch: (() => void) | null = null;
+  private textMergeStop: (() => void) | null = null;
   private engineTeardown: { promise: Promise<void>; label: string } | null = null;
   private msePending = false;
   private loadToken = 0;
@@ -1265,6 +1267,8 @@ export class PlayerPipeline {
   private destroyLoaders(): void {
     this.msePending = false;
     this.resetWatch?.();
+    this.textMergeStop?.();
+    this.textMergeStop = null;
     if (this.luna) {
       const luna = this.luna;
       this.luna = null;
@@ -2311,6 +2315,8 @@ export class PlayerPipeline {
             this.callbacks.playbackLabel(loadToken));
         }
         this.watchMediaSourceReset(videoEl, engine, loadToken);
+        this.textMergeStop?.();
+        this.textMergeStop = watchTextTrackMerges(videoEl);
         this.qualityBps(rule, shakaQualityTiers(player), loadToken, 'dash', 'mse');
         const restrictions = shakaRestrictions(player, rule);
         if (restrictions) player.configure({ restrictions });

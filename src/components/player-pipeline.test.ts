@@ -902,6 +902,43 @@ describe('PlayerPipeline desktop DASH', () => {
     });
   });
 
+  // The source clips a caption at its segment boundaries; Shaka adds one cue per piece.
+  describe('captions Shaka adds to the element', () => {
+    const withTrack = (video: HTMLVideoElement, pieces: Array<[number, number]>) => {
+      const cues = pieces.map(([startTime, endTime]) => ({ startTime, endTime, text: 'Alpha' }));
+      const track = {
+        kind: 'subtitles',
+        cues,
+        removeCue: (cue: typeof cues[number]) => { cues.splice(cues.indexOf(cue), 1); },
+      };
+      Object.defineProperty(video, 'textTracks', { value: [track], configurable: true });
+      return cues;
+    };
+
+    it('are joined while the stream plays', async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => { vi.useRealTimers(); });
+      const { video } = await loadDash();
+      const cues = withTrack(video, [[22.6, 24], [24, 28]]);
+
+      vi.advanceTimersByTime(300);
+
+      expect(cues.map(cue => [cue.startTime, cue.endTime])).toEqual([[22.6, 28]]);
+    });
+
+    it('are left alone once the stream is replaced', async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => { vi.useRealTimers(); });
+      const { pipeline, video } = await loadDash();
+      const cues = withTrack(video, [[22.6, 24], [24, 28]]);
+
+      pipeline.destroy();
+      vi.advanceTimersByTime(300);
+
+      expect(cues).toHaveLength(2);
+    });
+  });
+
   it('configures Widevine and applies license request headers', async () => {
     const { pipeline } = await loadDash(
       'http://host/a.mpd',

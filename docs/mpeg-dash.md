@@ -132,6 +132,11 @@ segment boundaries sends one cue per piece, and the engine draws each piece as a
 box of its own, so the caption seems to repeat at every cut. `DashSubtitles` joins
 same-text cues that abut (within 0.05 s) into one, as HLS does.
 
+Shaka (Widevine and ClearKey) fills the element's own text tracks, and the same
+clipping shows there. `watchTextTrackMerges` polls those tracks every 250 ms while
+a Shaka stream plays and joins the abutting same-text cues. Shaka adds a cue
+seconds before it shows, so the join lands first.
+
 Supported addressing and timing include:
 
 - inherited `BaseURL`;

@@ -131,14 +131,7 @@ export class WebVttCueTrack {
    * engine draw each piece as a box of its own.
    */
   mergeSameText(gapS: number, windowS: number): void {
-    const list = this.track?.cues;
-    if (!list || !this.track || list.length < 2) return;
-    const cues: VTTCue[] = [];
-    for (let i = 0; i < list.length; i++) cues.push(list[i] as VTTCue);
-    for (const g of planSameTextMerges(cues, gapS, windowS)) {
-      cues[g.keep].endTime = g.end;
-      for (const d of g.drop) this.track.removeCue(cues[d]);
-    }
+    if (this.track) mergeSameTextCues(this.track, gapS, windowS);
   }
 
   prune(cutoff: number): void {
@@ -215,6 +208,19 @@ function shownCue(cue: VTTCue): VTTCue {
     try { to[key] = from[key]; } catch { /* unsupported setting */ }
   }
   return shown;
+}
+
+/** Applies `planSameTextMerges` to a text track's cues: the first cue of each run
+ *  grows to cover it and the rest are removed. A track with no cue list is left alone. */
+export function mergeSameTextCues(track: TextTrack, gapS: number, windowS: number): void {
+  const list = track.cues;
+  if (!list || list.length < 2) return;
+  const cues: VTTCue[] = [];
+  for (let i = 0; i < list.length; i++) cues.push(list[i] as VTTCue);
+  for (const g of planSameTextMerges(cues, gapS, windowS)) {
+    cues[g.keep].endTime = g.end;
+    for (const d of g.drop) track.removeCue(cues[d]);
+  }
 }
 
 /** Plan merges of adjacent same-text cues (sorted by startTime) within `gapS` of each
